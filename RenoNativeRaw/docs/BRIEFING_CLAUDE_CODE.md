@@ -217,3 +217,22 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - **No PC, com os quadros reais:** a fusão nova precisa dar detalhe maior ou igual ao do ORIGINAL e ruído menor que o do MAX atual. Sem essa prova, não sigo.
   - **0.1.14:** a fusão nova no app, com o Precisão mantido para comparação.
   - **0.1.15:** visual X8 no JPEG e XMP do Lightroom no MAX.dng, calibrados no DNG do X8 da mesma cena (`IMG20261201100214.dng`).
+
+## 21. Fusão por blocos (`TileMerge`) com quadros reais do laboratório (01/12/2026)
+- **Quadros:** 3 Max gravadas com "Lab: quadros" (0.1.13):
+  - 12:50:21, interior, ISO 2631, 16/16;
+  - 12:50:44, foco 2,5 D, 8/16 aceitos pelo Precisão;
+  - 12:51:06, cacto em boa luz, ISO 100 a 1/588 s, 16/16.
+- **`TileMerge`** (escrito do zero a partir de Hasinoff et al. 2016):
+  - Alinhamento em cinza de meia resolução, com busca global a 1/4 e refinamento por bloco de 16, sempre inteiro (2 px do sensor, sem interpolação).
+  - Fusão por plano CFA em blocos 16×16 com 50 % de sobreposição e janela de cosseno, com encolhimento por frequência A = |D|²/(|D|²+c·σ²), c = 8.
+  - No PC: 15–18 s para 16 quadros de 12,6 MP. `TileMergeTest`: 270 verificações.
+- **Medição com o mesmo demosaico do app, em resolução total, mesma referência do app:**
+  - **Cacto, boa luz:** ruído na parede 1,51 (quadro) / 0,36 (MAX Precisão do aparelho, com limpeza leve no RAW) / 0,74 (nova). Textura do cacto 1,61 · 1,87 / **0,46 · 0,81** / **0,99 · 1,40**. Os espinhos ficam iguais nos três (2,75 / 2,49 / 2,51).
+  - **Conclusão:** o MAX atual alisa a textura de baixo contraste, o "sem detalhe, manchas" visto no Lightroom. A fusão nova mantém essa textura com metade do ruído do quadro único. Recorte em `docs/lab/fusao_cacto_quadro_max_nova.png` (quadro, MAX atual, nova).
+  - **Interior, ISO 2631:** ruído 4,25 / 0,57 / 1,52 (c = 8) ou 2,50 (c = 2). O detalhe medido ali mistura ruído e não decide.
+  - **Critério do plano** (detalhe ≥ quadro único e ruído < MAX atual): **não atingido literalmente**. A nova tem mais ruído que o MAX atual, que alisa, e menos "alta frequência" que o quadro único, que tem ruído. Em textura real, ela fica entre os dois, muito mais perto do quadro único.
+- **Pendente:**
+  - Tempo no celular: estimado bem acima dos 12 s atuais; medir.
+  - Decidir com o Duvier se a nova vira o padrão, deixando a limpeza para o Lightroom ou para o JPEG.
+  - Conferir se o perfil de ruído correto (0.1.13) muda a limpeza de cor do Lightroom ("manchas").
