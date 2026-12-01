@@ -39,7 +39,8 @@ public class MainActivity extends Activity {
     private long lastUiUpdate;
     private float lastFocus = Float.NaN;
     private int captureOrientation;
-    private Button burstButton;
+    private Button burstButton, engineButton;
+    private boolean precision=true;
     private int burstIndex, burstGoal, burstDone;
     private final int[] burstOptions={1,4,8,16};
     private File burstDir;
@@ -76,7 +77,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
-        TextView title = label("RENO NATIVE RAW  •  0.1.2",18); root.addView(title);
+        TextView title = label("RENO NATIVE RAW  •  0.1.3",18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
@@ -101,7 +102,8 @@ public class MainActivity extends Activity {
         wbButton=button(exposure,"WB Auto",()->post(this::toggleWb));
         root.addView(exposure);
         LinearLayout burstRow=new LinearLayout(this);
-        burstButton=button(burstRow,"Foto 1×",()->post(this::cycleBurst));root.addView(burstRow);
+        burstButton=button(burstRow,"Foto 1×",()->post(this::cycleBurst));
+        engineButton=button(burstRow,"Precisão",()->post(()->{if(busy||waitingAf)return;precision=!precision;runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));root.addView(burstRow);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
         focusValue=label("0,888 D",12);focusValue.setGravity(Gravity.CENTER);
@@ -420,7 +422,7 @@ public class MainActivity extends Activity {
     private void saveBurst(){
         ArrayList<Uri> created=new ArrayList<>();
         try{
-            BurstFusion.Result raw=BurstFusion.fuseRaw(burstFrames,chars);
+            BurstFusion.Result raw=precision?BurstFusion.fusePrecision(burstFrames,chars):BurstFusion.fuseRaw(burstFrames,chars);
             BurstFusion.Frame ref=raw.reference;
             Uri original=createFile(burstName+"_ORIGINAL.dng","image/x-adobe-dng",false);created.add(original);
             try(OutputStream out=requireStream(original);DngCreator dc=new DngCreator(chars,ref.result)){
@@ -434,19 +436,31 @@ public class MainActivity extends Activity {
                     dc.setOrientation(exifOrientation());dc.setDescription("Experimental RAW fusion; "+raw.used+" accepted frames; reference metadata");dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(raw.bytes),0);
                 }
             }
-            // Free the RAW output before allocating full-resolution RGB buffers.
+            String renderStatus="não solicitado";
+            if(precision&&raw.used>1){
+                Uri natural=null;
+                android.graphics.Bitmap rendered=null;
+                try{
+                    rendered=RawDevelop.render(raw.bytes,ref,chars,captureOrientation,ratio);
+                    natural=createFile(burstName+"_NATURAL.jpg","image/jpeg",true);
+                    try(OutputStream out=requireStream(natural)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
+                    created.add(natural);renderStatus="RAW direto, "+rendered.getWidth()+"x"+rendered.getHeight();
+                }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{getContentResolver().delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
+                finally{if(rendered!=null)rendered.recycle();}
+            }
             raw.bytes=null;
-            BurstFusion.JpegResult jpeg=BurstFusion.fuseJpeg(burstFrames,ref,raw.accepted);
+            BurstFusion.JpegResult jpeg=new BurstFusion.JpegResult();jpeg.used=1;
+            if(!precision)jpeg=BurstFusion.fuseJpeg(burstFrames,ref,raw.accepted);
             if(jpeg.used>1&&jpeg.bitmap!=null){
                 Uri u=createFile(burstName+"_MAX.jpg","image/jpeg",true);created.add(u);
                 try(OutputStream out=requireStream(u)){if(!jpeg.bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG falhou.");}
             }
             if(jpeg.bitmap!=null)jpeg.bitmap.recycle();
             Uri meta=createFile(burstName+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+burstGoal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+captureOrientation+"\nraw="+ref.width+"x"+ref.height+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n";
+            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+burstGoal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+captureOrientation+"\nraw="+ref.width+"x"+ref.height+"\nengine="+(precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n";
             try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
-            message("Max salvo: RAW "+raw.used+"/"+burstGoal+" · JPEG "+jpeg.used+"/"+burstGoal+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
+            message("Max salvo: RAW "+raw.used+"/"+burstGoal+". "+(precision?renderStatus:"JPEG "+jpeg.used+"/"+burstGoal)+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
         }catch(Exception|OutOfMemoryError e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Max falhou: "+e.getMessage());}
         finally{busy=false;locked=false;clearImages();stillResult=null;cleanBurst();}
     }

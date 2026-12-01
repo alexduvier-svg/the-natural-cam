@@ -22,16 +22,21 @@ jobs:
           if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -f "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]; then
             "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
           fi
+      - name: Test fusion arithmetic
+        run: |
+          mkdir -p /tmp/reno-tests
+          javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/FusionMath.java RenoNativeRaw/tests/FusionMathTest.java
+          java -cp /tmp/reno-tests br.com.duvier.renonativeraw.FusionMathTest
       - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug lintDebug
       - name: Verify signed APK
         run: |
           APK=RenoNativeRaw/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          cp "$APK" RenoNativeRaw-0.1.2-teste.apk
-          sha256sum RenoNativeRaw-0.1.2-teste.apk > SHA256SUMS.txt
+          cp "$APK" RenoNativeRaw-0.1.3-teste.apk
+          sha256sum RenoNativeRaw-0.1.3-teste.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RenoNativeRaw-0.1.2-teste
+          name: RenoNativeRaw-0.1.3-teste
           path: |
-            RenoNativeRaw-0.1.2-teste.apk
+            RenoNativeRaw-0.1.3-teste.apk
             SHA256SUMS.txt

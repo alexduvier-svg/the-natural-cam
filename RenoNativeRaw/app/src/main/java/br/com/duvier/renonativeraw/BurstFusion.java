@@ -133,6 +133,87 @@ final class BurstFusion {
         byte[] out=new byte[a.length];for(int p=0;p<n;p++)put(out,p,Math.min(65535,(sum[p]+(count[p]&255)/2)/(count[p]&255)));
         r.bytes=out;return r;
     }
+
+    // 0.1.3: same CFA phase, fractional global translation and blockwise motion gating.
+    static Result fusePrecision(List<Frame> frames,CameraCharacteristics chars)throws IOException{
+        if(frames.isEmpty())throw new IOException("Sem quadros.");
+        Integer cfa=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+        if(cfa==null||cfa<0||cfa>3){Result fallback=fuseRaw(frames,chars);fallback.log="CFA não Bayer; clássico;"+fallback.log;return fallback;}
+        Frame ref=frames.get(0);
+        for(Frame f:frames)if(f.sharp>ref.sharp&&exposureMatches(frames.get(0),f))ref=f;
+        Result r=new Result();r.reference=ref;r.used=1;r.accepted.add(ref.index);
+        int w=ref.width,h=ref.height,n=w*h;
+        byte[] a=readBytes(ref.raw);int[] sum=new int[n];byte[] count=new byte[n];
+        for(int p=0;p<n;p++){sum[p]=get(a,p);count[p]=1;}
+        float[] black=black(ref,chars);Integer wl=ref.result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL);
+        if(wl==null)wl=chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL);
+        int max=wl==null?65535:wl;
+        android.util.Pair<Double,Double>[] noise=ref.result.get(CaptureResult.SENSOR_NOISE_PROFILE);
+        double slope=0,offset=0;
+        if(noise!=null)for(android.util.Pair<Double,Double> pair:noise){if(pair!=null&&pair.first!=null&&pair.second!=null&&Double.isFinite(pair.first)&&Double.isFinite(pair.second)){slope=Math.max(slope,pair.first);offset=Math.max(offset,pair.second);}}
+        boolean modeled=slope>0||offset>0;
+        r.log="noise_model="+modeled+";S="+slope+";O="+offset+";";
+        for(Frame f:frames){
+            if(f==ref)continue;
+            if(f.width!=w||f.height!=h||!exposureMatches(ref,f)||f.sharp<ref.sharp*.55){r.log+=f.index+":rejeitado(meta/nitidez);";continue;}
+            Shift c=align(ref.thumb,f.thumb,ref.tw,ref.th,8);
+            if(c.correlation<.93||Math.abs(c.dx)>=8||Math.abs(c.dy)>=8){r.log+=f.index+":rejeitado(alinhamento);";continue;}
+            byte[] b=readBytes(f.raw);Shift q=refine(a,b,w,h,c);
+            double center=shiftCost(a,b,w,h,q.dx,q.dy);
+            double fx=FusionMath.parabola(shiftCost(a,b,w,h,q.dx-2,q.dy),center,shiftCost(a,b,w,h,q.dx+2,q.dy));
+            double fy=FusionMath.parabola(shiftCost(a,b,w,h,q.dx,q.dy-2),center,shiftCost(a,b,w,h,q.dx,q.dy+2));
+            double dx=q.dx+fx,dy=q.dy+fy;
+            int bx=2*(int)Math.floor(dx/2),by=2*(int)Math.floor(dy/2);
+            int wx=(int)Math.round((dx-bx)*128),wy=(int)Math.round((dy-by)*128);
+            int xmin=(Math.max(0,-bx)+1)&~1,xmax=Math.min(w,w-bx-2);
+            int ymin=(Math.max(0,-by)+1)&~1,ymax=Math.min(h,h-by-2);
+            long included=0;
+            int[] av=new int[4],bv=new int[4];
+            // 4x4 tiles reject coherent local differences before averaging. Reference is never removed.
+            for(int y=ymin;y+3<ymax;y+=4)for(int x=xmin;x+3<xmax;x+=4){
+                double sa=0,sb=0;int edges=0;
+                for(int v=0;v<4;v+=2)for(int u=0;u<4;u+=2){
+                    int p=(y+v)*w+x+u,k=p+by*w+bx;
+                    for(int t=0;t<4;t++){int o=(t/2)*w+t%2;int aa=get(a,p+o);sa+=aa;sb+=warped(b,k+o,w,wx,wy);}
+                }
+                double signal=Math.max(0,sa/16-(black[0]+black[1]+black[2]+black[3])*.25);
+                double threshold=FusionMath.threshold(signal,max,slope,offset);
+                if(Math.abs(sa-sb)/16>threshold)continue;
+                // If the tile contains strong reference gradients, accept less interpolation.
+                int p0=y*w+x;
+                for(int t=0;t<4;t++){int o=(t/2)*w+t%2;edges+=Math.abs(get(a,p0+o)-get(a,p0+o+2))+Math.abs(get(a,p0+o)-get(a,p0+o+2*w));}
+                boolean strong=edges/8.0>threshold*2.5;
+                for(int v=0;v<4;v+=2)for(int u=0;u<4;u+=2){
+                    int p=(y+v)*w+x+u,k=p+by*w+bx;int s=0,t=0;
+                    for(int z=0;z<4;z++){int o=(z/2)*w+z%2;av[z]=get(a,p+o);bv[z]=warped(b,k+o,w,wx,wy);s+=av[z];t+=bv[z];}
+                    if(Math.abs(s-t)*.25>threshold*(strong?.8:1.5))continue;
+                    for(int z=0;z<4;z++){
+                        int o=(z/2)*w+z%2;if(Math.abs(av[z]-bv[z])>threshold*(strong?2:4))continue;
+                        sum[p+o]+=bv[z];count[p+o]++;included++;
+                    }
+                }
+            }
+            if(included==0){r.log+=f.index+":rejeitado(local);";continue;}
+            r.used++;r.accepted.add(f.index);
+            r.log+=f.index+":"+String.format(java.util.Locale.US,"%.2f,%.2f",dx,dy)+" accepted_pixels="+included+";";
+        }
+        byte[] out=new byte[a.length];long contributions=0;
+        for(int p=0;p<n;p++){int k=count[p]&255;contributions+=k;put(out,p,Math.min(65535,(sum[p]+k/2)/k));}
+        r.log+="mean_samples="+String.format(java.util.Locale.US,"%.2f",contributions/(double)n)+";";
+        r.bytes=out;return r;
+    }
+    private static double shiftCost(byte[] a,byte[] b,int w,int h,int dx,int dy){
+        double error=0;int n=0;
+        for(int y=80;y<h-80;y+=32)for(int x=80;x<w-80;x+=32){
+            int s=0,t=0;for(int v=0;v<4;v++)for(int u=0;u<4;u++){s+=get(a,(y+v)*w+x+u);t+=get(b,(y+dy+v)*w+x+dx+u);}
+            error+=Math.abs(s-t);n++;
+        }return n==0?Double.MAX_VALUE:error/n;
+    }
+    private static int warped(byte[] b,int k,int w,int wx,int wy){
+        if(wx==0&&wy==0)return get(b,k);
+        return FusionMath.interpolate(get(b,k),get(b,k+2),get(b,k+2*w),get(b,k+2*w+2),wx,wy);
+    }
+
     private static Bitmap loadJpeg(File file)throws IOException{
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
         Bitmap b=BitmapFactory.decodeFile(file.getPath(),opts);if(b==null)throw new IOException("JPEG inválido.");
