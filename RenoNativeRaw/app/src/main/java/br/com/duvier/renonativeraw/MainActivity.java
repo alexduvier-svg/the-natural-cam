@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(1); root.setPadding(dp(12),dp(8),dp(12),dp(8));
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
         TextView title = label("RENO NATIVE RAW  •  0.1.0",18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
