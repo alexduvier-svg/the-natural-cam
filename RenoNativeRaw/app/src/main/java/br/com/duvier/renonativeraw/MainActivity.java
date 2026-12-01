@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     private CaptureRequest burstRequest;
     private TotalCaptureResult firstBurstResult;
     private String burstName;
-    private int deviceAngle;
+    private volatile int deviceAngle;
     private OrientationEventListener orientationListener;
     private SeekBar distance;
     private HandlerThread thread;
@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
                 dc.setOrientation(exifOrientation());dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(BurstFusion.readBytes(ref.raw)),0);
             }
             Uri jpgRef=createFile(burstName+"_ORIGINAL.jpg","image/jpeg",true);created.add(jpgRef);
-            try(OutputStream out=requireStream(jpgRef);InputStream in=new FileInputStream(ref.jpeg)){in.transferTo(out);}
+            try(OutputStream out=requireStream(jpgRef);InputStream in=new FileInputStream(ref.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
             if(raw.used>1){
                 Uri d=createFile(burstName+"_MAX.dng","image/x-adobe-dng",false);created.add(d);
                 try(OutputStream out=requireStream(d);DngCreator dc=new DngCreator(chars,ref.result)){
