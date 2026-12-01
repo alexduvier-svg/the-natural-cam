@@ -1,0 +1,32 @@
+name: Reno Native RAW APK
+on:
+  push:
+    branches: ['codex/reno-native-raw']
+    paths: ['RenoNativeRaw/**', '.github/workflows/reno-native-raw.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug lintDebug
+      - name: Verify signed APK
+        run: |
+          APK=RenoNativeRaw/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          cp "$APK" RenoNativeRaw-0.1.0-teste.apk
+          sha256sum RenoNativeRaw-0.1.0-teste.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RenoNativeRaw-0.1.0-teste
+          path: |
+            RenoNativeRaw-0.1.0-teste.apk
+            SHA256SUMS.txt

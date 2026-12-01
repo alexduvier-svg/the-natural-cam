@@ -1,0 +1,12 @@
+# Reno Native RAW 0.1.0-teste
+Aplicativo independente, restrito à teleobjetiva ID 4 (12,19 mm) do CPH2863; não substitui o Natural Cam estável.
+Sem fusão, IA ou nitidez adicionada. JPEG é o arquivo da HAL, DNG é a saída RAW_SENSOR com metadados correspondentes.
+- AF central explícito; botão FOTO exige AF FOCUSED_LOCKED ou MF escolhido pelo usuário. AF falho não dispara.
+- Primeiro teste: 3,5× (zoom interno 1×), objeto estático com letras, a 1,2 m, luz suficiente, celular apoiado.
+- Depois 7× e 10× (2× e 2,857× na tele); o DNG pode preservar o sensor inteiro e não corresponder ao recorte JPEG.
+- EV 0/-0,7 aproximado, MF em dioptrias declaradas, ISO/tempo/estado AF na tela.
+- DNG e ficha de captura em Download/RenoNativeRaw; JPEG em DCIM/RenoNativeRaw. Se a sessão combinada falhar, tenta RAW isolado, com aviso.
+- Extensões Camera2 consultadas, não utilizadas na captura. OIS não forçado; a ficha registra o resultado se disponível.
+- Sem fallback silencioso à principal. Não há garantia de acesso funcional RAW, AF ou qualidade antes de testar no aparelho.
+- Compilação: `bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug`.
+- Aceitação no aparelho: DNG abre em editor RAW, JPEG correspondente tem foco, ID e focal coerentes, 3 fotos consecutivas sem erro. Comparar com OPPO Stock na mesma posição e luz. Somente após isso investigar empilhamento.
