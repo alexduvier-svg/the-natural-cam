@@ -86,3 +86,13 @@ depende de foto real.
 - 0.1.9: M1, M2 e M6.
 - Layout novo para fotografar: pedido do Duvier, em versão própria, sem mexer na imagem.
 - 0.2.0: M3 e M4.
+
+## 10. Primeira ficha da 0.1.7 no Reno (01/12/2026 09:38, `RENO_20261201_093844_041`)
+Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, em movimento (não é foto de avaliação).
+- **D1 confirmado:** `capture_mode=captureBurst`; 16 quadros em 500 ms, intervalo de 33,3 ms em todos, `slow_gaps=0`, `t_capture_ms=671`. A 0.1.6 levava vários segundos.
+- Só 6/16 aceitos, porque o celular estava se movendo: a deriva foi contínua, de cerca de 10 px por quadro. A rajada rápida não elimina o movimento; agora ele é medido.
+- **O lento agora é o processamento:** carga 1,8 s, fusão 13,4 s, revelação 18,0 s, total 34,5 s até a ficha. Próximo ganho de velocidade, sem mexer na imagem: deixar fotografar de novo enquanto processa (fila em segundo plano) e só depois otimizar a fusão e a revelação.
+- **D3:** o maior 4:3 comum é 3264×2448 (8 MP; `jpeg_real=2448x3264`). Há um JPEG 4096×3072 só na lista de alta resolução (`jpeg_sizes_high_res`); testar se ele convive com o RAW na mesma sessão.
+- **D4 corrigido:** o modelo de captura já liga o mapa (`lens_shading_map_mode=1`) e o mapa vem no resultado (`presente 17x17`), então o DNG já leva o GainMap. `lens_shading_applied=null` (não declarado). Falta só aplicar o mapa na revelação NATURAL.
+- **M1 descartado:** `ois_modes=[0]`, o OIS não é controlável pela Camera2 nessa lente.
+- Memória: `pool_peak=6` de 6, heap de pico 223 MB de 512 MB (`large_memory_class_mb=512`).
