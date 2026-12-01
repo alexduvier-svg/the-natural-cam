@@ -245,3 +245,13 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
 - **A conferir no aparelho:**
   - Tempo da fusão (`t_fuse_ms`) e memória (`process_heap_peak_mb`).
   - O Lightroom com o MAX.dng do Detalhe: textura, ruído e manchas, comparado com o ORIGINAL.dng.
+
+## 23. Teste do RAW de 50 MP e encerramento (01/12/2026 13:32)
+- **0.1.14 no Lightroom (Duvier):** precisou de nitidez e redução de ruído extremas e ficou ruim. O NATURAL saiu mais mole que o JPEG da OPPO.
+- **Ficha `130755_584`:** fusão Detalhe em 58 s no aparelho, N efetivo 10,4, pico de memória 211 MB.
+- **Diagnóstico franco:** em interior (ISO ~2000, 1/50 s), a tele de 5,24 × 3,93 mm f/2,8, com RAW binado de 12,6 MP, não registra o detalhe fino acima do ruído. Software nenhum recupera isso sem inventar.
+- **Sonda `Probe50Activity`** (APK `0.1.14-sonda50`, mesmo pacote `natural114`, aberta por adb). Relatório em `docs/lab/probe50mp_20261201_133207.txt`:
+  - Existem as chaves `com.mediatek.control.capture.remosaicenable`, `packedRaw.enable`, `processRaw.enable`, `raw.bpp` e `com.oplus.custom.support.raw.size`, e a característica de sensor de 8192×6144.
+  - **RAW 8192×6144, com ou sem essas chaves: a câmera recusa a sessão.** Com as chaves a 4096×3072, o RAW sai normal, em 4096×3072.
+  - Há chaves de sessão `com.oplus.caller.package.name`, `com.oplus.is.sdk.camera.package` e `com.oplus.camera.mode`. Indício, não prova, de que os modos de 50 MP ficam reservados ao app da OPPO ou a parceiros.
+- **Decisão:** pela regra de parada combinada com o Duvier, o desenvolvimento do Reno Native RAW foi encerrado aqui. O app fica no estado da 0.1.14 (motor Detalhe e o resto).

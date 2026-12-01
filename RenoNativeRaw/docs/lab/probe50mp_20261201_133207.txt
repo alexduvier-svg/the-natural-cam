@@ -1,0 +1,83 @@
+Probe 50 MP — 0.1.14-teste — 20261201_133207 — CPH2863
+chave de pedido com.mediatek.control.capture.remosaicenable
+chave de pedido com.mediatek.control.capture.seamless.remosaicenable
+chave de pedido com.mediatek.control.capture.packedRaw.enable
+chave de pedido com.mediatek.control.capture.processRaw.enable
+chave de pedido com.mediatek.control.capture.raw.bpp
+chave de pedido com.oplus.custom.support.raw.size
+chave de sessão android.control.aeTargetFpsRange
+chave de sessão android.control.videoStabilizationMode
+chave de sessão com.mediatek.facefeature.disablefdnode
+chave de sessão com.mediatek.facefeature.facedetectionperiod
+chave de sessão com.mediatek.facefeature.facedetectionstrategy
+chave de sessão com.mediatek.hdrfeature.hdrMode
+chave de sessão com.mediatek.hdrfeature.framesyncBase
+chave de sessão com.mediatek.hdrfeature.configVhdrExposureOrder
+chave de sessão com.mediatek.eisfeature.eismode
+chave de sessão com.mediatek.eisfeature.previeweis
+chave de sessão com.mediatek.streamingfeature.hdr10pCpuControl
+chave de sessão com.mediatek.streamingfeature.pipDevices
+chave de sessão com.mediatek.control.capture.postviewsize
+chave de sessão com.mediatek.control.capture.zsl.mode
+chave de sessão com.mediatek.control.capture.ispMetaEnable
+chave de sessão com.mediatek.control.capture.singleYuvNr.mode
+chave de sessão com.mediatek.control.capture.raw10.convertfmt
+chave de sessão com.mediatek.control.capture.performance.optimal.mode
+chave de sessão com.mediatek.bgservicefeature.prerelease
+chave de sessão com.mediatek.bgservicefeature.imagereaderid
+chave de sessão com.mediatek.configure.setting.initrequest
+chave de sessão com.mediatek.configure.setting.proprietaryRequest
+chave de sessão com.mediatek.configure.setting.enablep2preinit
+chave de sessão com.mediatek.smvrfeature.smvrMode
+chave de sessão com.mediatek.smvrfeature.smvrV2Mode
+chave de sessão com.mediatek.trackingaffeature.trackingafMode
+chave de sessão com.mediatek.aovservicefeature.aovMode
+chave de sessão com.mediatek.aovservicefeature.pipelineConfig
+chave de sessão com.mediatek.cameraflex.flexibleCapabilities
+chave de sessão com.mediatek.videoainrfeature.videoAinrModes
+chave de sessão com.mediatek.camerapreviewcompression.CameraPreviewCompression
+chave de sessão com.mediatek.insensorzoomfeature.insensorzoomIsInternalAP
+chave de sessão com.mediatek.seamlessfeature.cameraScenario
+chave de sessão com.mediatek.sensorfeature.sensorCrcResultMode
+chave de sessão com.oplus.engineercamera.agingtest.mode.select
+chave de sessão com.oplus.caller.package.name
+chave de sessão com.oplus.is.sdk.camera.package
+chave de sessão com.oplus.dualscene.master
+chave de sessão com.oplus.movie.log.enable
+chave de sessão com.oplus.camera.watermark.video.enable
+chave de sessão com.oplus.camera.preview.afbc.enable
+chave de sessão com.oplus.fastmotion.mode.enable
+chave de sessão com.oplus.custom.support.raw.size
+chave de sessão com.oplus.camera.mode
+chave de sessão com.oplus.camera.is.from.main.menu
+chave de sessão com.oplus.config.aeExposureCompensation
+chave de sessão com.oplus.control.custom.detail.info
+chave de sessão com.oplus.video.super.eis.scenes
+chave de sessão com.oplus.eis.bypass.stream
+chave de sessão com.oplus.original.zoomRatio
+chave de sessão com.oplus.camera.is.turn.on
+chave de sessão com.oplus.feature.control.mode
+chave de sessão com.oplus.engineercamera.flashlight.select
+chave de sessão com.oplus.camera.watermark.video.hal.enable
+tamanhos RAW anunciados: [4096x3072]
+
+--- A: RAW 8192x6144 sem chaves
+falhou: IllegalStateException: sessão: configuração recusada pela câmera
+
+--- B: RAW 8192x6144 + remosaic + raw.size
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+falhou: IllegalStateException: sessão: configuração recusada pela câmera
+
+--- C: RAW 4096x3072 + remosaic + raw.size
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+resultado: imagem 4096x3072 formato 32 rowStride 8192 pixelStride 2 bytes 25165824
+amostra: media 70 max 144
+
+--- D: RAW 8192x6144 + remosaic + raw.size + packed/process desligados
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+pedido: packedRaw=0
+pedido: processRaw=0
+falhou: IllegalStateException: sessão: configuração recusada pela câmera
