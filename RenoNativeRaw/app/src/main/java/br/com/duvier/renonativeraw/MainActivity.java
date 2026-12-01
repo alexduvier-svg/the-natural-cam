@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     private CaptureRequest.Builder preview;
     private Surface surface;
     private ImageReader rawReader, jpegReader;
-    private boolean withJpeg = true, busy, waitingAf, afTriggered, takeAfterFocus, locked, manualMode;
+    private boolean opening, withJpeg = true, busy, waitingAf, afTriggered, takeAfterFocus, locked, manualMode;
     private float ratio = 1f, manualDiopters = .8f;
     private int evIndex, generation, afToken, captureToken;
     private String extensions = "";
@@ -115,7 +115,8 @@ public class MainActivity extends Activity {
         return best;
     }
     private void openCamera(){
-        if(camera!=null||!view.isAvailable())return;
+        if(camera!=null||opening||!view.isAvailable()||checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
+        opening=true;
         int token=++generation;
         try {
             CameraManager m=getSystemService(CameraManager.class);
@@ -141,7 +142,7 @@ public class MainActivity extends Activity {
             String d="ID 4 • RAW "+raw.getWidth()+"×"+raw.getHeight()+" • extensões "+extensions;
             runOnUiThread(()->details.setText(d));
             m.openCamera(ID,new CameraDevice.StateCallback(){
-                public void onOpened(CameraDevice c){if(token!=generation){c.close();return;}camera=c;configure();}
+                public void onOpened(CameraDevice c){if(token!=generation){c.close();return;}opening=false;camera=c;configure();}
                 public void onDisconnected(CameraDevice c){c.close();if(token==generation){closeCamera();message("Câmera desconectada.");}}
                 public void onError(CameraDevice c,int e){c.close();if(token==generation){closeCamera();message("Erro ao abrir ID 4: "+e);}}
             },h);
@@ -284,7 +285,7 @@ public class MainActivity extends Activity {
     private void failCapture(String msg){busy=false;locked=false;stillResult=null;clearImages();message(msg);}
     private void clearImages(){if(pendingRaw!=null){pendingRaw.close();pendingRaw=null;}if(pendingJpeg!=null){pendingJpeg.close();pendingJpeg=null;}}
     private void closeCamera(){
-        generation++;afToken++;captureToken++;waitingAf=false;busy=false;locked=false;stillResult=null;clearImages();
+        generation++;afToken++;captureToken++;opening=false;waitingAf=false;busy=false;locked=false;stillResult=null;clearImages();
         if(session!=null){session.close();session=null;}if(camera!=null){camera.close();camera=null;}
         if(rawReader!=null){rawReader.close();rawReader=null;}if(jpegReader!=null){jpegReader.close();jpegReader=null;}if(surface!=null){surface.release();surface=null;}preview=null;
     }

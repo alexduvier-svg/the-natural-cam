@@ -15,8 +15,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Verify Android SDK packages
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -n "$SDKMANAGER"
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || [ ! -f "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]; then
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+          fi
       - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug lintDebug
       - name: Verify signed APK
         run: |
