@@ -96,3 +96,14 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
 - **D4 corrigido:** o modelo de captura já liga o mapa (`lens_shading_map_mode=1`) e o mapa vem no resultado (`presente 17x17`), então o DNG já leva o GainMap. `lens_shading_applied=null` (não declarado). Falta só aplicar o mapa na revelação NATURAL.
 - **M1 descartado:** `ois_modes=[0]`, o OIS não é controlável pela Camera2 nessa lente.
 - Memória: `pool_peak=6` de 6, heap de pico 223 MB de 512 MB (`large_memory_class_mb=512`).
+
+## 11. 0.1.8 (01/12/2026)
+**Feito (compilação + testes sintéticos):** fila de processamento em segundo plano (a câmera fica livre cerca de 0,7 s após a rajada) e tela nova com botões diretos, disparador redondo e ajustes recolhidos. A imagem é idêntica à da 0.1.7.
+
+**A conferir no aparelho:**
+- Disparar duas Max seguidas.
+- `t_queue_wait_ms` da segunda e `process_heap_peak_mb` com captura simultânea (deve ficar bem abaixo de 512 MB).
+- Fluidez do visor durante o processamento.
+- Se a tela agrada para fotografar.
+
+**Próximo:** 0.1.9 = D2 (realces magenta) + aplicar o mapa de sombreamento na revelação NATURAL + M5 (EXIF), com comparação antes/depois.

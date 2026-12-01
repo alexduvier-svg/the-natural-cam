@@ -51,3 +51,17 @@ Pacote `br.com.duvier.renonativeraw.natural17`, versionCode 8. Convive com as an
   - Duração do quadro, desvio do obturador entre linhas e memória declarada do app.
 - Nada muda na imagem: OIS não é pedido, o mapa de sombreamento não é pedido nem aplicado e os realces magenta (D2) continuam. Ficam para a 0.1.8 e a 0.1.9.
 - Testes sintéticos novos: `RawPackTest` (20 verificações) e `BurstCaptureTest` (43 verificações: proporção do JPEG, horários, casamento e buffers). Os antigos continuam passando. Nenhuma validação no aparelho até esta entrega.
+
+## 0.1.8 — processamento em segundo plano e tela nova
+Pacote `br.com.duvier.renonativeraw.natural18`, versionCode 9. **A imagem não muda:** captura, fusão, revelação e arquivos são os da 0.1.7. O que muda é quando o processamento acontece e a tela.
+- **Fila em segundo plano:** assim que os RAW da rajada estão gravados (cerca de 0,7 s), a câmera volta a ficar pronta. A carga, a fusão, os DNG, a revelação NATURAL e a ficha rodam numa thread de baixa prioridade, uma Max por vez.
+- **Limite da fila:** no máximo duas Max ao mesmo tempo (uma processando e outra capturando ou esperando, `JobGate`). A terceira pede para aguardar, o que limita disco e memória. A Foto 1× não entra na fila.
+- **Cache:** cada Max tem sua pasta no cache, apagada pela própria tarefa. Pastas que sobrarem de um processo encerrado à força são limpas na próxima abertura, só quando nenhuma tarefa está viva.
+- **Ficha:** novos campos `processing=segundo_plano`, `queue_at_handoff`, `t_queue_wait_ms`, `t_save_dng_ms`, `capture_heap_peak_mb` e `process_heap_peak_mb`.
+- **Tela nova:**
+  - Visor 4:3 maior, com ISO, tempo e foco por cima e um selo "Processando N".
+  - Botões diretos de zoom (3,5× · 7× · 10×) e de modo (Foto · Max 4 · Max 8 · Max 16), com o escolhido destacado.
+  - Disparador redondo grande, com Ajustes à esquerda e Focar à direita.
+  - EV, AF/AF-C/MF, Lupa, ISO, T, WB, Precisão/Clássico e 12/3 MP ficam no painel Ajustes, recolhido.
+  - Modo, zoom, motor e resolução são lembrados entre aberturas.
+- Teste sintético novo: `JobGateTest` (capacidade, liberação e concorrência). Os demais continuam passando.

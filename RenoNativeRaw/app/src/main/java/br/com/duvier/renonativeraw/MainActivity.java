@@ -2,7 +2,9 @@ package br.com.duvier.renonativeraw;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
 import android.graphics.SurfaceTexture;
@@ -25,10 +27,10 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.7-teste";
+    static final String VERSION = "0.1.8-teste";
     private TextureView view;
     private TextView status, live, details;
-    private Button focus, shot, zoom, manual, ev, isoButton, timeButton, wbButton, loupeButton;
+    private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
     private LinearLayout fineRow;
     private TextView focusValue;
     private boolean wbLocked, loupe, manualExposureSupported;
@@ -40,7 +42,26 @@ public class MainActivity extends Activity {
     private long lastUiUpdate;
     private float lastFocus = Float.NaN;
     private int captureOrientation;
-    private Button burstButton, engineButton;
+    private Button engineButton, renderButton, settingsButton;
+    // 0.1.8 layout: direct choice chips, collapsible settings, queue badge over the preview.
+    private final TextView[] zoomChips=new TextView[3], burstChips=new TextView[4];
+    private TextView queueBadge;
+    private LinearLayout settingsPanel;
+    private android.content.SharedPreferences prefs;
+    // 0.1.8: fusion and development run on one background thread; the camera is free right after the burst.
+    private static final JobGate GATE=new JobGate(2);
+    private static HandlerThread processThread;
+    private static Handler processor;
+    private static volatile java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
+    private boolean gateHeld;
+    static final class Job{
+        String name,scanReport,captureReport,caps;boolean precision,fullRender;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
+        CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
+    }
+    private static synchronized Handler processor(){
+        if(processor==null){processThread=new HandlerThread("reno-process",android.os.Process.THREAD_PRIORITY_BACKGROUND);processThread.start();processor=new Handler(processThread.getLooper());}
+        return processor;
+    }
     private boolean precision=true;
     private boolean fullRender=true;
     private volatile boolean scanning;
@@ -99,14 +120,20 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
-        root.setBackgroundColor(0xff101010);
-        root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
-        TextView title = label("RENO NATIVE RAW  •  "+VERSION.replace("-teste",""),18); root.addView(title);
-        details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
+        prefs=getSharedPreferences("reno",MODE_PRIVATE);
+        burstIndex=Math.max(0,Math.min(burstOptions.length-1,prefs.getInt("burst",0)));
+        zoomIndex=Math.max(0,Math.min(ratios.length-1,prefs.getInt("zoom",0)));ratio=ratios[zoomIndex];
+        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);
+        if(GATE.inUse()==0)cleanOrphans();
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff000000);
+        root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(10)+bars.left,dp(4)+bars.top,dp(10)+bars.right,dp(8)+bars.bottom);return insets;});
+        // Header: name and what the lens really delivers.
+        TextView title=label("RENO RAW  "+VERSION.replace("-teste",""),15);title.setTypeface(null,android.graphics.Typeface.BOLD);root.addView(title);
+        details=label("Teleobjetiva ID 4",11);details.setTextColor(0xff9a9a9a);root.addView(details);
+        // Preview 4:3 with information drawn over it.
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
-        root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,0,1);fp.topMargin=dp(6);root.addView(frame,fp);
         frame.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         frame.addOnLayoutChangeListener((v,l,t,r,b2,ol,ot,or,ob)->{
             int w=r-l, ht=b2-t;if(w<=0||ht<=0)return;
@@ -114,32 +141,37 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)view.getLayoutParams();
             if(p.width!=vw||p.height!=vh){p.width=vw;p.height=vh;view.setLayoutParams(p);}
         });
-        live=label("ISO —  |  Tempo —  |  Foco —",12); root.addView(live);
-        confidence=label("FOCO · aguardando",12);root.addView(confidence);
-        status=label("Inicializando…",12); status.setMaxLines(3); root.addView(status);
-        LinearLayout row = new LinearLayout(this);
-        zoom=button(row,"3,5×",()->post(this::cycleZoom));
-        ev=button(row,"EV 0",()->post(this::cycleEv));
-        manual=button(row,"AF",()->post(this::toggleManual));
-        root.addView(row);
-        LinearLayout exposure=new LinearLayout(this);
-        isoButton=button(exposure,"ISO Auto",()->post(this::cycleIso));
-        timeButton=button(exposure,"T Auto",()->post(this::cycleTime));
-        wbButton=button(exposure,"WB Auto",()->post(this::toggleWb));
-        root.addView(exposure);
-        LinearLayout burstRow=new LinearLayout(this);
-        burstButton=button(burstRow,"Foto 1×",()->post(this::cycleBurst));
-        engineButton=button(burstRow,"Precisão",()->post(()->{if(busy||waitingAf)return;precision=!precision;runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));button(burstRow,"12 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;runOnUiThread(()->((Button)burstRow.getChildAt(2)).setText(fullRender?"12 MP":"3 MP"));}));root.addView(burstRow);
+        live=overlay("ISO —  ·  —  ·  —",11);frame.addView(live,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START));
+        queueBadge=overlay("",12);queueBadge.setTextColor(0xff111111);queueBadge.setBackground(round(0xfff3d387,dp(12)));queueBadge.setVisibility(View.GONE);
+        frame.addView(queueBadge,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END));
+        confidence=overlay("FOCO · aguardando",12);frame.addView(confidence,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
+        status=label("Inicializando…",12);status.setTextColor(0xffbdbdbd);status.setMaxLines(2);status.setPadding(dp(2),dp(6),dp(2),dp(2));root.addView(status);
+        // Settings: hidden by default; everything from 0.1.6 is still here.
+        settingsPanel=new LinearLayout(this);settingsPanel.setOrientation(LinearLayout.VERTICAL);settingsPanel.setVisibility(View.GONE);
+        LinearLayout r1=new LinearLayout(this);
+        ev=button(r1,"EV 0",()->post(this::cycleEv));
+        manual=button(r1,"AF",()->post(this::toggleManual));
+        loupeButton=button(r1,"Lupa 1×",this::toggleLoupe);
+        settingsPanel.addView(r1);
+        LinearLayout r2=new LinearLayout(this);
+        isoButton=button(r2,"ISO Auto",()->post(this::cycleIso));
+        timeButton=button(r2,"T Auto",()->post(this::cycleTime));
+        wbButton=button(r2,"WB Auto",()->post(this::toggleWb));
+        settingsPanel.addView(r2);
+        LinearLayout r3=new LinearLayout(this);
+        engineButton=button(r3,precision?"Precisão":"Clássico",()->post(()->{if(busy||waitingAf)return;precision=!precision;prefs.edit().putBoolean("precision",precision).apply();runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));
+        renderButton=button(r3,fullRender?"12 MP":"3 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;prefs.edit().putBoolean("full",fullRender).apply();runOnUiThread(()->renderButton.setText(fullRender?"12 MP":"3 MP"));}));
+        settingsPanel.addView(r3);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
         focusValue=label("0,888 D",12);focusValue.setGravity(Gravity.CENTER);
         fineRow.addView(focusValue,new LinearLayout.LayoutParams(0,-1,1));
         button(fineRow,"+ 0,02 D",()->post(()->adjustFocus(.02f)));
-        fineRow.setVisibility(View.GONE);root.addView(fineRow);
-        distance=new SeekBar(this); distance.setMax(1000); distance.setProgress(355); distance.setVisibility(View.GONE); root.addView(distance);
-        distance.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            public void onProgressChanged(SeekBar s,int p,boolean fromUser) {
-                if(fromUser) post(()->{ if(!manualMode||busy||waitingAf||preview==null)return;
+        fineRow.setVisibility(View.GONE);settingsPanel.addView(fineRow);
+        distance=new SeekBar(this);distance.setMax(1000);distance.setProgress(355);distance.setVisibility(View.GONE);settingsPanel.addView(distance);
+        distance.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar s,int p,boolean fromUser){
+                if(fromUser)post(()->{if(!manualMode||busy||waitingAf||preview==null)return;
                     Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
                     setManualFocus(p/1000f*(max==null?0:max));
                 });
@@ -147,14 +179,25 @@ public class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){}
         });
-        LinearLayout bottom=new LinearLayout(this);
-        focus=button(bottom,"◎ FOCAR",()->post(()->{if(manualMode)startContrast();else startFocus(false);}));
-        loupeButton=button(bottom,"Lupa 1×",this::toggleLoupe);
-        shot=button(bottom,"● FOTO",()->post(this::shutter));
+        root.addView(settingsPanel);
+        // Zoom and capture mode: one tap each, current choice highlighted.
+        LinearLayout zr=chipRow(root);
+        for(int i=0;i<zoomChips.length;i++){final int k=i;zoomChips[i]=chip(zr,zoomLabels[i],()->post(()->selectZoom(k)));}
+        LinearLayout br=chipRow(root);
+        for(int i=0;i<burstChips.length;i++){final int k=i;burstChips[i]=chip(br,burstOptions[i]==1?"Foto":"Max "+burstOptions[i],()->post(()->selectBurst(k)));}
+        refreshChips();
+        // Bottom: settings, round shutter, focus.
+        LinearLayout bottom=new LinearLayout(this);bottom.setGravity(Gravity.CENTER_VERTICAL);bottom.setPadding(0,dp(6),0,0);
+        settingsButton=button(bottom,"Ajustes",this::toggleSettings);
+        shot=new Button(this);shot.setText("");shot.setContentDescription("Foto");
+        android.graphics.drawable.GradientDrawable ring=new android.graphics.drawable.GradientDrawable();ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);ring.setColor(0xffffffff);ring.setStroke(dp(5),0xff5a5a5a);shot.setBackground(ring);
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(78),dp(78));sp.setMargins(dp(18),0,dp(18),0);bottom.addView(shot,sp);shot.setOnClickListener(v->post(this::shutter));
+        focus=button(bottom,"◎ Focar",()->post(()->{if(manualMode)startContrast();else startFocus(false);}));
         root.addView(bottom);
         view.setOnClickListener(v->post(()->{if(!manualMode)startFocus(false);}));
         setContentView(root);
         root.requestApplyInsets();
+        updateBadge();
         orientationListener=new OrientationEventListener(this){public void onOrientationChanged(int angle){if(angle!=ORIENTATION_UNKNOWN)deviceAngle=((angle+45)/90*90)%360;}};
         view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
             public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int ht){requestOpen();}
@@ -163,13 +206,33 @@ public class MainActivity extends Activity {
             public void onSurfaceTextureUpdated(SurfaceTexture s){}
         });
     }
+    private android.graphics.drawable.GradientDrawable round(int color,int radius){android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();g.setCornerRadius(radius);g.setColor(color);return g;}
+    private TextView overlay(String s,int size){TextView t=label(s,size);t.setBackground(round(0x99000000,dp(8)));t.setPadding(dp(8),dp(4),dp(8),dp(4));
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-2,-2);t.setLayoutParams(p);return t;}
+    private LinearLayout chipRow(LinearLayout root){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER);r.setPadding(0,dp(6),0,0);root.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
+    private TextView chip(LinearLayout row,String s,Runnable a){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(14);t.setGravity(Gravity.CENTER);t.setPadding(dp(14),0,dp(14),0);t.setMinWidth(dp(64));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(40));p.setMargins(dp(4),0,dp(4),0);row.addView(t,p);t.setOnClickListener(v->a.run());return t;
+    }
+    private void paint(TextView t,boolean on){t.setBackground(round(on?0xfff3d387:0x26ffffff,dp(20)));t.setTextColor(on?0xff111111:0xffeeeeee);t.setTypeface(null,on?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);}
+    private void refreshChips(){for(int i=0;i<zoomChips.length;i++)paint(zoomChips[i],i==zoomIndex);for(int i=0;i<burstChips.length;i++)paint(burstChips[i],i==burstIndex);}
+    private void toggleSettings(){boolean open=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(open?View.VISIBLE:View.GONE);settingsButton.setText(open?"Fechar":"Ajustes");}
+    private void shutterState(boolean capturing){runOnUiThread(()->{if(shot!=null){shot.setAlpha(capturing?.35f:1f);}});}
+    private void updateBadge(){int n=GATE.inUse()-(gateHeld?1:0);if(queueBadge==null)return;queueBadge.setVisibility(n>0?View.VISIBLE:View.GONE);queueBadge.setText(n==1?"Processando 1":"Processando "+n);}
+    private void refreshBadge(){runOnUiThread(this::updateBadge);}
+    private static void say(String s){MainActivity a=current.get();if(a!=null)a.message(s);}
+    private static void badge(){MainActivity a=current.get();if(a!=null)a.refreshBadge();}
+    /** Burst folders left by a process that died mid-queue; only called when no job is alive. */
+    private void cleanOrphans(){File[] dirs=getCacheDir().listFiles();if(dirs==null)return;for(File d:dirs)if(d.isDirectory()&&d.getName().startsWith("burst_")){File[] l=d.listFiles();if(l!=null)for(File f:l)f.delete();d.delete();}}
+    private void button(Button b){b.setAllCaps(false);b.setTextColor(0xffeeeeee);b.setBackground(round(0x26ffffff,dp(12)));}
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xffeeeeee);return t;}
-    private Button button(LinearLayout r,String s,Runnable a){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setMinHeight(dp(48));r.addView(b,new LinearLayout.LayoutParams(0,-2,1));b.setOnClickListener(v->a.run());return b;}
+    private Button button(LinearLayout r,String s,Runnable a){Button b=new Button(this);b.setText(s);button(b);b.setMinHeight(dp(48));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(b,p);b.setOnClickListener(v->a.run());return b;}
     private void message(String s){runOnUiThread(()->status.setText(s));}
     private void post(Runnable r){Handler q=h;if(q!=null)q.post(r);}
-    @Override protected void onResume(){super.onResume();if(orientationListener!=null)orientationListener.enable();thread=new HandlerThread("reno-camera");thread.start();h=new Handler(thread.getLooper());if(view.isAvailable())requestOpen();}
+    @Override protected void onResume(){super.onResume();current=new java.lang.ref.WeakReference<>(this);updateBadge();if(orientationListener!=null)orientationListener.enable();thread=new HandlerThread("reno-camera");thread.start();h=new Handler(thread.getLooper());if(view.isAvailable())requestOpen();}
     @Override protected void onPause(){
+        if(current.get()==this)current=new java.lang.ref.WeakReference<>(null);
         if(orientationListener!=null)orientationListener.disable();
         Handler q=h;
         if(q!=null){q.post(this::closeCamera);thread.quitSafely();try{thread.join(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
@@ -524,9 +587,10 @@ public class MainActivity extends Activity {
         else if(locked&&Float.isFinite(heldFocus))capture();
         else startFocus(true);
     }
-    private void cycleZoom(){
-        if(busy||waitingAf||preview==null)return;zoomIndex=(zoomIndex+1)%ratios.length;ratio=ratios[zoomIndex];locked=false;heldFocus=Float.NaN;holdEpoch++;
-        try{apply(preview);repeat();runOnUiThread(()->zoom.setText(zoomLabels[zoomIndex]));message("Zoom solicitado à ID 4. DNG pode manter sensor inteiro.");}catch(Exception e){message("Zoom: "+e.getMessage());}
+    private void selectZoom(int i){
+        if(busy||waitingAf||preview==null||i==zoomIndex)return;zoomIndex=i;ratio=ratios[zoomIndex];locked=false;heldFocus=Float.NaN;holdEpoch++;
+        prefs.edit().putInt("zoom",zoomIndex).apply();
+        try{apply(preview);repeat();runOnUiThread(this::refreshChips);message("Zoom "+zoomLabels[zoomIndex]+" na ID 4. DNG mantém o sensor inteiro.");}catch(Exception e){message("Zoom: "+e.getMessage());}
     }
     private void cycleEv(){
         if(busy||waitingAf||preview==null)return;
@@ -547,10 +611,10 @@ public class MainActivity extends Activity {
             confidence(manualMode?"MF · ajuste manual":tracking?"AF-C · contínuo":"AF · adaptativo",0);message(manualMode?"Ajuste ou toque REFINAR.":tracking?"AF-C: captura sem varredura lenta.":"AF adaptativo: busca e refinamento.");
         }catch(Exception e){message("MF: "+e.getMessage());}
     }
-    private void cycleBurst(){if(busy||waitingAf)return;burstIndex=(burstIndex+1)%burstOptions.length;int n=burstOptions[burstIndex];runOnUiThread(()->burstButton.setText(n==1?"Foto 1×":"Max RAW "+n));message(n==1?"Captura individual.":"Max RAW: mantenha o celular firme; movimento pode reduzir a fusão.");}
+    private void selectBurst(int i){if(busy||waitingAf)return;burstIndex=i;prefs.edit().putInt("burst",i).apply();int n=burstOptions[i];runOnUiThread(this::refreshChips);message(n==1?"Captura individual.":"Max RAW "+n+": mantenha o celular firme; a rajada dura cerca de "+(n*33)+" ms.");}
     private void capture(){
         if(busy||session==null||(!manualMode&&!locked))return;
-        busy=true;waitingAf=false;final int token=++captureToken;
+        busy=true;waitingAf=false;final int token=++captureToken;shutterState(true);
         burstGoal=burstOptions[burstIndex];burstDone=0;firstBurstResult=null;burstFrames.clear();
         if(burstGoal>1&&!withJpeg){failCapture("Max requer sessão RAW + JPEG; use Foto 1×.");return;}
         clearImages();stillResult=null;
@@ -564,6 +628,8 @@ public class MainActivity extends Activity {
             if(withJpeg){b.set(CaptureRequest.JPEG_QUALITY,(byte)100);b.set(CaptureRequest.JPEG_ORIENTATION,captureOrientation);}
             if(burstGoal>1){
                 if(!manualExposureSupported){failCapture("Max exige controle manual de exposição.");return;}
+                if(!GATE.tryAcquire()){failCapture("Aguarde: "+GATE.inUse()+" Max ainda em processamento.");return;}
+                gateHeld=true;
                 // Freeze the actual preview exposure (or the explicitly selected manual settings).
                 if(isoChoice==0&&timeChoice==0){
                     if(autoIso<=0||autoNs<=0){failCapture("Aguarde a medição automática.");return;}
@@ -617,7 +683,7 @@ public class MainActivity extends Activity {
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Salvo: "+name+" · Downloads/RenoNativeRaw (DNG e ficha)."+(withJpeg?" JPEG na galeria.":""));
         }catch(Exception e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Falha ao gravar: "+e.getMessage());}
-        finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();}
+        finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();shutterState(false);}
     }
     /** D1: all frames in one captureBurst (JPEG only where the engine needs it), checked as they arrive. */
     private void startBurst(CaptureRequest.Builder b,int token)throws CameraAccessException{
@@ -717,20 +783,20 @@ public class MainActivity extends Activity {
         try{
             burstWrittenNs=SystemClock.elapsedRealtimeNanos();burstActive=false;
             stopWriter();pool.clear();pool=null;
-            long load0=SystemClock.elapsedRealtimeNanos();
-            burstFrames.clear();
-            for(int i=0;i<burstGoal;i++){
-                long ts=matcher.timestamp(i);
-                File raw=new File(burstDir,ts+".raw"),jpeg=matcher.wantsJpeg(i)?new File(burstDir,ts+".jpg"):null;
-                burstFrames.add(BurstFusion.load(i,raw,jpeg,rawReader.getWidth(),rawReader.getHeight(),burstResults[i]));
-            }
-            firstBurstResult=burstResults[0];sampleHeap();
-            loadNs=SystemClock.elapsedRealtimeNanos()-load0;
-            message("Alinhando e fundindo "+burstGoal+" quadros…");
-            saveBurst();
+            Job j=new Job();int n=burstGoal;
+            j.name=burstName;j.scanReport=scanReport;j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
+            j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
+            j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
+            for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
+            j.captureReport=captureReport(j);
+            j.dir=burstDir;burstDir=null; // the job owns the files from here on
+            gateHeld=false;j.queueAtHandoff=GATE.inUse();j.handoffNs=SystemClock.elapsedRealtimeNanos();
+            final Context app=getApplicationContext();
+            processor().post(()->processJob(app,j));
+            busy=false;locked=false;cleanBurst();resumeAf();shutterState(false);refreshBadge();
+            message("Max "+n+" capturado em "+BurstTiming.ms(burstLastResultNs-burstStartNs)+" ms · processando em segundo plano. Pode fotografar.");
         }catch(Exception|OutOfMemoryError e){failCapture("Max: "+e.getMessage());}
     }
-    private long loadNs;
     private void stopWriter(){
         HandlerThread t=writerThread;writerThread=null;writer=null;
         if(t!=null){t.quitSafely();try{t.join(3000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
@@ -739,96 +805,116 @@ public class MainActivity extends Activity {
         if(r==null)return;
         try{Image im;while((im=r.acquireNextImage())!=null)im.close();}catch(RuntimeException ignored){}
     }
-    /** M7: per-frame facts and burst timing for the ficha. */
-    private String burstReport(BurstFusion.Frame ref){
+    /** M7: per-frame facts, burst timing and capture memory, computed at handoff. */
+    private String captureReport(Job j){
         StringBuilder b=new StringBuilder();
-        long[] ts=new long[burstFrames.size()];for(int i=0;i<ts.length;i++)ts[i]=matcher.timestamp(i);
-        long first=Long.MAX_VALUE;for(long t:ts)first=Math.min(first,t);
-        Long fd=ref.result.get(CaptureResult.SENSOR_FRAME_DURATION),ex=ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        long first=Long.MAX_VALUE;for(long t:j.ts)first=Math.min(first,t);
+        CaptureResult r0=j.results[0];
+        Long fd=r0.get(CaptureResult.SENSOR_FRAME_DURATION),ex=r0.get(CaptureResult.SENSOR_EXPOSURE_TIME);
         long expected=Math.max(rawMinFrameNs,Math.max(fd==null?0:fd,ex==null?0:ex));
         b.append("capture_mode=").append(burstMode).append("\nexpected_frame_ns=").append(expected).append('\n');
-        b.append(BurstTiming.of(ts,expected).report());
-        b.append("frame_offsets_ms=").append(BurstTiming.offsets(ts)).append('\n');
+        b.append(BurstTiming.of(j.ts,expected).report());
+        b.append("frame_offsets_ms=").append(BurstTiming.offsets(j.ts)).append('\n');
         b.append("frames=");
-        for(BurstFusion.Frame f:burstFrames){CaptureResult r=f.result;
-            b.append(f.index).append(":t=").append(BurstTiming.ms(matcher.timestamp(f.index)-first)).append("ms,iso=").append(r.get(CaptureResult.SENSOR_SENSITIVITY))
+        for(int i=0;i<j.results.length;i++){CaptureResult r=j.results[i];
+            b.append(i).append(":t=").append(BurstTiming.ms(j.ts[i]-first)).append("ms,iso=").append(r.get(CaptureResult.SENSOR_SENSITIVITY))
              .append(",exp=").append(r.get(CaptureResult.SENSOR_EXPOSURE_TIME)).append(",focus=").append(r.get(CaptureResult.LENS_FOCUS_DISTANCE))
              .append(",lens=").append(r.get(CaptureResult.LENS_STATE)).append(",ois=").append(r.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)).append(";");}
-        b.append('\n');
+        b.append("\nt_capture_ms=").append(BurstTiming.ms(burstLastResultNs-burstStartNs)).append("\nt_written_ms=").append(BurstTiming.ms(burstWrittenNs-burstStartNs))
+         .append("\npool_buffers=").append(poolCapacity).append("\npool_peak=").append(poolPeak).append("\ncapture_heap_peak_mb=").append(heapPeak>>20).append("\ncapture_native_heap_peak_mb=").append(nativePeak>>20).append('\n');
         return b.toString();
     }
-    private void saveBurst(){
+    private static long heapNow(){Runtime rt=Runtime.getRuntime();return rt.totalMemory()-rt.freeMemory();}
+    /** 0.1.8: runs on the background thread. Same fusion, development and files as 0.1.7 saveBurst. */
+    private static void processJob(Context app,Job j){
+        long start=SystemClock.elapsedRealtimeNanos();long heap=heapNow();
+        ContentResolver cr=app.getContentResolver();
         ArrayList<Uri> created=new ArrayList<>();
+        CameraCharacteristics chars=j.chars;
         try{
+            say("Processando "+j.name.substring(Math.max(0,j.name.length()-10))+": fundindo "+j.goal+" quadros…");
+            ArrayList<BurstFusion.Frame> frames=new ArrayList<>();
+            for(int i=0;i<j.goal;i++)frames.add(BurstFusion.load(i,j.raws[i],j.jpegs[i],j.w,j.h,j.results[i]));
+            long loadNs=SystemClock.elapsedRealtimeNanos()-start;heap=Math.max(heap,heapNow());
             long fuse0=SystemClock.elapsedRealtimeNanos();
-            BurstFusion.Result raw=precision?BurstFusion.fusePrecision(burstFrames,chars):BurstFusion.fuseRaw(burstFrames,chars);
-            long fuseNs=SystemClock.elapsedRealtimeNanos()-fuse0;sampleHeap();
+            BurstFusion.Result raw=j.precision?BurstFusion.fusePrecision(frames,chars):BurstFusion.fuseRaw(frames,chars);
+            long fuseNs=SystemClock.elapsedRealtimeNanos()-fuse0;heap=Math.max(heap,heapNow());
             BurstFusion.Frame ref=raw.reference;
             // ORIGINAL.dng stays the fusion reference (pixel-comparable with MAX); ORIGINAL.jpg comes from the
             // reference when it has a JPEG (Classic), otherwise from frame 0 (Precision: JPEG only on frame 0).
-            BurstFusion.Frame jpegFrame=ref.jpeg!=null?ref:burstFrames.get(0);
-            Uri original=createFile(burstName+"_ORIGINAL.dng","image/x-adobe-dng",false);created.add(original);
-            try(OutputStream out=requireStream(original);DngCreator dc=new DngCreator(chars,ref.result)){
-                dc.setOrientation(exifOrientation());dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(BurstFusion.readBytes(ref.raw)),0);
+            BurstFusion.Frame jpegFrame=ref.jpeg!=null?ref:frames.get(0);
+            long save0=SystemClock.elapsedRealtimeNanos();
+            Uri original=createFile(cr,j.name+"_ORIGINAL.dng","image/x-adobe-dng",false);created.add(original);
+            try(OutputStream out=requireStream(cr,original);DngCreator dc=new DngCreator(chars,ref.result)){
+                dc.setOrientation(j.exif);dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(BurstFusion.readBytes(ref.raw)),0);
             }
-            Uri jpgRef=createFile(burstName+"_ORIGINAL.jpg","image/jpeg",true);created.add(jpgRef);
-            try(OutputStream out=requireStream(jpgRef);InputStream in=new FileInputStream(jpegFrame.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
+            Uri jpgRef=createFile(cr,j.name+"_ORIGINAL.jpg","image/jpeg",true);created.add(jpgRef);
+            try(OutputStream out=requireStream(cr,jpgRef);InputStream in=new FileInputStream(jpegFrame.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
             if(raw.used>1){
-                Uri d=createFile(burstName+"_MAX.dng","image/x-adobe-dng",false);created.add(d);
-                try(OutputStream out=requireStream(d);DngCreator dc=new DngCreator(chars,ref.result)){
-                    dc.setOrientation(exifOrientation());dc.setDescription("Experimental RAW fusion; "+raw.used+" accepted frames; reference metadata");dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(raw.bytes),0);
+                Uri d=createFile(cr,j.name+"_MAX.dng","image/x-adobe-dng",false);created.add(d);
+                try(OutputStream out=requireStream(cr,d);DngCreator dc=new DngCreator(chars,ref.result)){
+                    dc.setOrientation(j.exif);dc.setDescription("Experimental RAW fusion; "+raw.used+" accepted frames; reference metadata");dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(raw.bytes),0);
                 }
             }
+            long saveNs=SystemClock.elapsedRealtimeNanos()-save0;
             String renderStatus="não solicitado";long develop0=SystemClock.elapsedRealtimeNanos();
-            if(precision&&raw.used>1){
+            if(j.precision&&raw.used>1){
                 Uri natural=null;
                 android.graphics.Bitmap rendered=null;
                 try{
-                    rendered=fullRender?RawDevelopFull.render(raw.bytes,ref,chars,captureOrientation,ratio):RawDevelop.render(raw.bytes,ref,chars,captureOrientation,ratio);
-                    natural=createFile(burstName+"_NATURAL.jpg","image/jpeg",true);
-                    try(OutputStream out=requireStream(natural)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
-                    created.add(natural);renderStatus=(fullRender?"RAW integral":"RAW 2x2")+", "+rendered.getWidth()+"x"+rendered.getHeight();
-                }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{getContentResolver().delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
-                finally{if(rendered!=null)rendered.recycle();}
+                    say("Processando "+j.name.substring(Math.max(0,j.name.length()-10))+": revelando NATURAL…");
+                    rendered=j.fullRender?RawDevelopFull.render(raw.bytes,ref,chars,j.orientation,j.ratio):RawDevelop.render(raw.bytes,ref,chars,j.orientation,j.ratio);
+                    natural=createFile(cr,j.name+"_NATURAL.jpg","image/jpeg",true);
+                    try(OutputStream out=requireStream(cr,natural)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
+                    created.add(natural);renderStatus=(j.fullRender?"RAW integral":"RAW 2x2")+", "+rendered.getWidth()+"x"+rendered.getHeight();
+                }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{cr.delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
+                finally{heap=Math.max(heap,heapNow());if(rendered!=null)rendered.recycle();}
             }
-            long developNs=SystemClock.elapsedRealtimeNanos()-develop0;sampleHeap();
+            long developNs=SystemClock.elapsedRealtimeNanos()-develop0;
             raw.bytes=null;
             BurstFusion.JpegResult jpeg=new BurstFusion.JpegResult();jpeg.used=1;
-            if(!precision)jpeg=BurstFusion.fuseJpeg(burstFrames,ref,raw.accepted);
+            if(!j.precision)jpeg=BurstFusion.fuseJpeg(frames,ref,raw.accepted);
+            heap=Math.max(heap,heapNow());
             if(jpeg.used>1&&jpeg.bitmap!=null){
-                Uri u=createFile(burstName+"_MAX.jpg","image/jpeg",true);created.add(u);
-                try(OutputStream out=requireStream(u)){if(!jpeg.bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG falhou.");}
+                Uri u=createFile(cr,j.name+"_MAX.jpg","image/jpeg",true);created.add(u);
+                try(OutputStream out=requireStream(cr,u)){if(!jpeg.bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG falhou.");}
             }
             if(jpeg.bitmap!=null)jpeg.bitmap.recycle();
-            Uri meta=createFile(burstName+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+burstGoal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+captureOrientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+scanReport+"\nengine="+(precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n"
-                +"app_version="+VERSION+"\noriginal_dng_frame="+ref.index+"\noriginal_jpeg_frame="+jpegFrame.index+"\njpeg_frames="+(precision?"0":"todos")+"\njpeg_real="+jpegDims(jpegFrame.jpeg)+"\n"
-                +burstReport(ref)
-                +"t_capture_ms="+BurstTiming.ms(burstLastResultNs-burstStartNs)+"\nt_written_ms="+BurstTiming.ms(burstWrittenNs-burstStartNs)
-                +"\nt_load_ms="+BurstTiming.ms(loadNs)+"\nt_fuse_ms="+BurstTiming.ms(fuseNs)+"\nt_develop_ms="+BurstTiming.ms(developNs)
-                +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-burstStartNs)
-                +"\npool_buffers="+poolCapacity+"\npool_peak="+poolPeak+"\nheap_peak_mb="+(heapPeak>>20)+"\nnative_heap_peak_mb="+(nativePeak>>20)+"\n"
-                +resultInfo(ref.result)+captureCaps;
-            try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-            for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
-            message("Max salvo: RAW "+raw.used+"/"+burstGoal+". "+(precision?renderStatus:"JPEG "+jpeg.used+"/"+burstGoal)+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
-        }catch(Exception|OutOfMemoryError e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Max falhou: "+e.getMessage());}
-        finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();cleanBurst();}
+            Uri meta=createFile(cr,j.name+".txt","text/plain",false);created.add(meta);
+            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+j.goal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+j.orientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+j.scanReport+"\nengine="+(j.precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n"
+                +"app_version="+VERSION+"\noriginal_dng_frame="+ref.index+"\noriginal_jpeg_frame="+jpegFrame.index+"\njpeg_frames="+(j.precision?"0":"todos")+"\njpeg_real="+jpegDims(jpegFrame.jpeg)+"\n"
+                +j.captureReport
+                +"processing=segundo_plano\nqueue_at_handoff="+j.queueAtHandoff+"\nt_queue_wait_ms="+BurstTiming.ms(start-j.handoffNs)
+                +"\nt_load_ms="+BurstTiming.ms(loadNs)+"\nt_fuse_ms="+BurstTiming.ms(fuseNs)+"\nt_save_dng_ms="+BurstTiming.ms(saveNs)+"\nt_develop_ms="+BurstTiming.ms(developNs)
+                +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-j.startNs)
+                +"\nprocess_heap_peak_mb="+(heap>>20)+"\n"
+                +resultInfo(ref.result)+j.caps;
+            try(OutputStream out=requireStream(cr,meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
+            for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(u,v,null,null);}
+            say("Max salvo: RAW "+raw.used+"/"+j.goal+". "+(j.precision?renderStatus:"JPEG "+jpeg.used+"/"+j.goal)+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
+        }catch(Exception|OutOfMemoryError e){for(Uri u:created)try{cr.delete(u,null,null);}catch(Exception ignored){}say("Max falhou: "+e.getMessage());}
+        finally{
+            File[] list=j.dir.listFiles();if(list!=null)for(File f:list)f.delete();j.dir.delete();
+            GATE.release();badge();
+        }
     }
     private void cleanBurst(){
         burstActive=false;stopWriter();pool=null;matcher=null;burstQueue=null;burstResults=null;jpegQueuedBytes=0;
+        if(gateHeld){gateHeld=false;GATE.release();refreshBadge();}
         discard(rawReader);discard(jpegReader);
         if(burstDir!=null){File[] list=burstDir.listFiles();if(list!=null)for(File f:list)f.delete();burstDir.delete();burstDir=null;}
         burstFrames.clear();burstRequest=null;firstBurstResult=null;
     }
-    private Uri createFile(String name,String mime,boolean photo)throws IOException{
+    private Uri createFile(String name,String mime,boolean photo)throws IOException{return createFile(getContentResolver(),name,mime,photo);}
+    private static Uri createFile(ContentResolver cr,String name,String mime,boolean photo)throws IOException{
         ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.DISPLAY_NAME,name);v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
         v.put(MediaStore.MediaColumns.RELATIVE_PATH,photo?"DCIM/RenoNativeRaw":"Download/RenoNativeRaw");v.put(MediaStore.MediaColumns.IS_PENDING,1);
-        Uri u=getContentResolver().insert(photo?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
+        Uri u=cr.insert(photo?MediaStore.Images.Media.EXTERNAL_CONTENT_URI:MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
         if(u==null)throw new IOException("MediaStore recusou "+name);return u;
     }
-    private OutputStream requireStream(Uri u)throws IOException{OutputStream o=getContentResolver().openOutputStream(u);if(o==null)throw new IOException("Arquivo sem saída.");return o;}
-    private void failCapture(String msg){busy=false;locked=false;stillResult=null;clearImages();cleanBurst();resumeAf();message(msg);}
+    private OutputStream requireStream(Uri u)throws IOException{return requireStream(getContentResolver(),u);}
+    private static OutputStream requireStream(ContentResolver cr,Uri u)throws IOException{OutputStream o=cr.openOutputStream(u);if(o==null)throw new IOException("Arquivo sem saída.");return o;}
+    private void failCapture(String msg){busy=false;locked=false;stillResult=null;clearImages();cleanBurst();resumeAf();shutterState(false);message(msg);}
     private void clearImages(){if(pendingRaw!=null){pendingRaw.close();pendingRaw=null;}if(pendingJpeg!=null){pendingJpeg.close();pendingJpeg=null;}}
     private void closeCamera(){
         generation++;afToken++;captureToken++;scanEpoch++;holdEpoch++;settling=false;scanning=false;heldFocus=Float.NaN;opening=false;waitingAf=false;busy=false;locked=false;stillResult=null;clearImages();cleanBurst();
