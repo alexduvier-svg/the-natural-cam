@@ -255,3 +255,8 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - **RAW 8192×6144, com ou sem essas chaves: a câmera recusa a sessão.** Com as chaves a 4096×3072, o RAW sai normal, em 4096×3072.
   - Há chaves de sessão `com.oplus.caller.package.name`, `com.oplus.is.sdk.camera.package` e `com.oplus.camera.mode`. Indício, não prova, de que os modos de 50 MP ficam reservados ao app da OPPO ou a parceiros.
 - **Decisão:** pela regra de parada combinada com o Duvier, o desenvolvimento do Reno Native RAW foi encerrado aqui. O app fica no estado da 0.1.14 (motor Detalhe e o resto).
+
+## 24. Modo "Alta resolução 50MP" da câmera da OPPO (01/12/2026 13:35)
+- `IMG20261201133515.jpg`: tele (12,19 mm, 80 mm eq.), 6144×8192, ISO 1600, 1/50 s.
+- Na Colgate é claramente o mais nítido e limpo, à frente do NATURAL do app e do JPEG de 12 MP. Recorte em `docs/lab/cmp_50mp_natural_oppo.jpg` (50 MP, NATURAL, JPEG 12 MP).
+- É a saída com mais detalhe da tele do Reno hoje, só em JPEG e só pelo app da OPPO. Recomendado ao Duvier.
