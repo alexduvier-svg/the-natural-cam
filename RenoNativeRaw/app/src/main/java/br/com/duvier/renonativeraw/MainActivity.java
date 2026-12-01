@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private int captureOrientation;
     private Button burstButton, engineButton;
     private boolean precision=true;
+    private boolean fullRender=true;
     private int burstIndex, burstGoal, burstDone;
     private final int[] burstOptions={1,4,8,16};
     private File burstDir;
@@ -77,7 +78,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
-        TextView title = label("RENO NATIVE RAW  •  0.1.3",18); root.addView(title);
+        TextView title = label("RENO NATIVE RAW  •  0.1.4",18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
@@ -103,7 +104,7 @@ public class MainActivity extends Activity {
         root.addView(exposure);
         LinearLayout burstRow=new LinearLayout(this);
         burstButton=button(burstRow,"Foto 1×",()->post(this::cycleBurst));
-        engineButton=button(burstRow,"Precisão",()->post(()->{if(busy||waitingAf)return;precision=!precision;runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));root.addView(burstRow);
+        engineButton=button(burstRow,"Precisão",()->post(()->{if(busy||waitingAf)return;precision=!precision;runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));button(burstRow,"12 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;runOnUiThread(()->((Button)burstRow.getChildAt(2)).setText(fullRender?"12 MP":"3 MP"));}));root.addView(burstRow);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
         focusValue=label("0,888 D",12);focusValue.setGravity(Gravity.CENTER);
@@ -441,10 +442,10 @@ public class MainActivity extends Activity {
                 Uri natural=null;
                 android.graphics.Bitmap rendered=null;
                 try{
-                    rendered=RawDevelop.render(raw.bytes,ref,chars,captureOrientation,ratio);
+                    rendered=fullRender?RawDevelopFull.render(raw.bytes,ref,chars,captureOrientation,ratio):RawDevelop.render(raw.bytes,ref,chars,captureOrientation,ratio);
                     natural=createFile(burstName+"_NATURAL.jpg","image/jpeg",true);
                     try(OutputStream out=requireStream(natural)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
-                    created.add(natural);renderStatus="RAW direto, "+rendered.getWidth()+"x"+rendered.getHeight();
+                    created.add(natural);renderStatus=(fullRender?"RAW integral":"RAW 2x2")+", "+rendered.getWidth()+"x"+rendered.getHeight();
                 }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{getContentResolver().delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
                 finally{if(rendered!=null)rendered.recycle();}
             }
