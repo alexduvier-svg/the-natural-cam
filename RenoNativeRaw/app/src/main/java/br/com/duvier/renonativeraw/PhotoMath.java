@@ -16,6 +16,17 @@ final class PhotoMath {
         if(n<1||mean/n<8)return 0;
         double l=mean/n;return energy/n/((l+16)*(l+16));
     }
+    static double focusScoreAdaptive(int[] p,int w,int h,int iso){
+        if(w<16||h<16||p.length!=w*h)return Double.NaN;
+        double floor=8+Math.min(32,Math.max(0,iso-800)/500.0);
+        double energy=0,mean=0;int n=0;
+        for(int yy=h/4;yy<h*3/4-6;yy+=2)for(int x=w/4;x<w*3/4-6;x+=2){
+            double c=block(p,w,x,yy),r=block(p,w,x+4,yy),d=block(p,w,x,yy+4);
+            double dx=r-c,dy=d-c;energy+=Math.max(0,dx*dx+dy*dy-floor);mean+=c;n++;
+        }
+        if(n<1||mean/n<8)return 0;
+        double l=mean/n;return energy/n/((l+16)*(l+16));
+    }
     private static double block(int[] p,int w,int x,int yy){int i=yy*w+x;return (y(p[i])+y(p[i+1])+y(p[i+w])+y(p[i+w+1]))*.25;}
     static int chooseFocus(double[] scores,int center){
         if(center<0||center>=scores.length||!Double.isFinite(scores[center]))throw new IllegalArgumentException("center");

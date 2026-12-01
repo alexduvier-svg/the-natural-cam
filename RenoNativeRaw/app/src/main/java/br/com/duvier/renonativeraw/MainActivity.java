@@ -43,6 +43,10 @@ public class MainActivity extends Activity {
     private boolean precision=true;
     private boolean fullRender=true;
     private volatile boolean scanning;
+    private boolean tracking, autoScan, widePhase, nativeGood, settling, queuedShot;
+    private float heldFocus=Float.NaN, nativeSeed;
+    private int holdEpoch,holdFrames;
+    private TextView confidence;
     private int scanEpoch,scanPosition,scanFrames,scanSamples;
     private boolean scanReadPending;
     private float scanCenter,scanBest;
@@ -86,7 +90,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
-        TextView title = label("RENO NATIVE RAW  •  0.1.5",18); root.addView(title);
+        TextView title = label("RENO NATIVE RAW  •  0.1.6",18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
@@ -99,6 +103,7 @@ public class MainActivity extends Activity {
             if(p.width!=vw||p.height!=vh){p.width=vw;p.height=vh;view.setLayoutParams(p);}
         });
         live=label("ISO —  |  Tempo —  |  Foco —",12); root.addView(live);
+        confidence=label("FOCO · aguardando",12);root.addView(confidence);
         status=label("Inicializando…",12); status.setMaxLines(3); root.addView(status);
         LinearLayout row = new LinearLayout(this);
         zoom=button(row,"3,5×",()->post(this::cycleZoom));
@@ -135,6 +140,7 @@ public class MainActivity extends Activity {
         loupeButton=button(bottom,"Lupa 1×",this::toggleLoupe);
         shot=button(bottom,"● FOTO",()->post(this::shutter));
         root.addView(bottom);
+        view.setOnClickListener(v->post(()->{if(!manualMode)startFocus(false);}));
         setContentView(root);
         root.requestApplyInsets();
         orientationListener=new OrientationEventListener(this){public void onOrientationChanged(int angle){if(angle!=ORIENTATION_UNKNOWN)deviceAngle=((angle+45)/90*90)%360;}};
@@ -225,9 +231,11 @@ public class MainActivity extends Activity {
         b.set(CaptureRequest.CONTROL_AWB_MODE,CaptureRequest.CONTROL_AWB_MODE_AUTO);
         if(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))b.set(CaptureRequest.CONTROL_AWB_LOCK,wbLocked);
         applyExposure(b);
-        b.set(CaptureRequest.CONTROL_AF_MODE,manualMode?CaptureRequest.CONTROL_AF_MODE_OFF:CaptureRequest.CONTROL_AF_MODE_AUTO);
+        b.set(CaptureRequest.CONTROL_AF_MODE,(manualMode||locked||settling)?CaptureRequest.CONTROL_AF_MODE_OFF:CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
         b.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
         if(manualMode)b.set(CaptureRequest.LENS_FOCUS_DISTANCE,manualDiopters);
+        else if((locked||settling)&&Float.isFinite(heldFocus))b.set(CaptureRequest.LENS_FOCUS_DISTANCE,heldFocus);
+        else b.set(CaptureRequest.LENS_FOCUS_DISTANCE,null);
         Range<Float> r=chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
         if(r!=null)b.set(CaptureRequest.CONTROL_ZOOM_RATIO,r.clamp(ratio));
         Range<Integer> er=chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
@@ -298,113 +306,180 @@ public class MainActivity extends Activity {
             String l="ISO "+iso+" | "+(ns!=null&&ns>0?String.format(Locale.US,"1/%.0f s",1e9/ns):"—")+" | "+(manualMode?"MF":a)+" | "+fd+" D";
             long now=SystemClock.elapsedRealtime();if(now-lastUiUpdate>=150){lastUiUpdate=now;runOnUiThread(()->live.setText(l));}
             if(scanning){scanFrame(request,r);return;}
-            if(!waitingAf||!afTriggered||af==null)return;
-            if(af==CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED){waitingAf=false;locked=true;message("Foco confirmado pela API.");if(takeAfterFocus)capture();}
-            else if(af==CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED){waitingAf=false;locked=false;message("Foco não confirmado. Reposicione e tente novamente.");}
+            if(settling){
+                if(!Objects.equals(request.getTag(),"hold:"+holdEpoch))return;
+                if(fd!=null&&Math.abs(fd-heldFocus)<=.055f&&stable(lensState)){if(++holdFrames>=2)finishHold(true);}
+                else holdFrames=0;
+                return;
+            }
+            if(!waitingAf&&!busy&&!locked&&!manualMode&&now-lastUiUpdate<20){
+                boolean good=af!=null&&af==CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED&&stable(lensState);
+                confidence(good?"AF · foco passivo informado":"AF · buscando",good?1:0);
+            }
+            if(!waitingAf||!afTriggered||af==null||busy||!Objects.equals(request.getTag(),"native:"+afToken))return;
+            if(af==CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED){
+                waitingAf=false;afToken++;nativeGood=fd!=null&&Float.isFinite(fd);
+                if(nativeGood){nativeSeed=fd;if(tracking)hold(fd,takeAfterFocus);else autoSearch(fd,false,takeAfterFocus);}
+                else nativeFailed(takeAfterFocus);
+            }else if(af==CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED){waitingAf=false;afToken++;nativeFailed(takeAfterFocus);}
         }
     };
-    // Local, opt-in contrast refinement around the user's current MF setting.
-    // Preview samples are approximate and not proof of optical focus.
+    private static boolean stable(Integer state){return state!=null&&state==CaptureResult.LENS_STATE_STATIONARY;}
+    private void confidence(String msg,int level){
+        runOnUiThread(()->{confidence.setText(msg);confidence.setTextColor(level==2?0xff80e2b1:level==1?0xfff3d387:0xffdddddd);});
+    }
+    private void resumeAf(){
+        if(manualMode||preview==null||session==null)return;
+        locked=false;settling=false;heldFocus=Float.NaN;waitingAf=false;queuedShot=false;
+        try{preview.setTag(null);apply(preview);preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+            session.capture(preview.build(),null,h);preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);repeat();
+        }catch(Exception e){message("AF: "+e.getMessage());}
+    }
     private void startContrast(){
-        if(!manualMode||preview==null||session==null||busy||waitingAf)return;
+        if(!manualMode||busy||waitingAf||preview==null)return;
+        autoScan=false;nativeGood=false;queuedShot=false;scanReport="manual_scan";beginScan(manualDiopters,false,false);
+    }
+    private void autoSearch(float seed,boolean wide,boolean take){
+        autoScan=true;queuedShot=take;beginScan(seed,wide,false);
+    }
+    private void beginScan(float seed,boolean wide,boolean afterWide){
         Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
-        if(max==null||max<=0){message("A lente não anuncia ajuste manual.");return;}
-        scanCenter=manualDiopters;scanBest=scanCenter;
-        java.util.TreeSet<Float> points=new java.util.TreeSet<>();
-        points.add(scanCenter);
-        for(int k=-3;k<=3;k++)points.add(Math.max(0,Math.min(max,scanCenter+k*.04f)));
-        scanDistances=new float[points.size()];int k=0;for(float p:points)scanDistances[k++]=p;
-        scanScores=new double[k];java.util.Arrays.fill(scanScores,Double.NaN);
+        if(max==null||max<=0){waitingAf=false;message("Lente sem ajuste manual.");return;}
+        scanCenter=Math.max(0,Math.min(max,seed));scanBest=scanCenter;widePhase=wide;
+        scanDistances=FocusPlan.positions(max,scanCenter,wide,afterWide);
+        scanScores=new double[scanDistances.length];Arrays.fill(scanScores,Double.NaN);
         scanning=true;waitingAf=true;locked=false;scanPosition=0;scanEpoch++;
         final int token=scanEpoch;
+        confidence(wide?"FOCO · busca ampla":"FOCO · refinamento",0);
         try{
+            preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+            session.capture(preview.build(),null,h);
+            preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
             if(isoChoice==0&&timeChoice==0&&Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)))preview.set(CaptureRequest.CONTROL_AE_LOCK,true);
             nextContrastPosition();
-            h.postDelayed(()->{if(scanning&&token==scanEpoch)finishContrast(false,"Tempo limite; foco anterior restaurado.");},22000);
-        }catch(Exception e){finishContrast(false,"Refinar: "+e.getMessage());}
+            h.postDelayed(()->{if(scanning&&token==scanEpoch)finishContrast(false,"Busca sem confirmação no tempo limite.");},wide?30000:18000);
+        }catch(Exception e){finishContrast(false,"Busca: "+e.getMessage());}
     }
     private void nextContrastPosition()throws CameraAccessException{
         scanFrames=0;scanSamples=0;scanSum=0;scanReadPending=false;
-        preview.setTag("focus:"+scanEpoch+":"+scanPosition);
+        final int token=scanEpoch,position=scanPosition;
+        preview.setTag("focus:"+token+":"+position);
         preview.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);
-        preview.set(CaptureRequest.LENS_FOCUS_DISTANCE,scanDistances[scanPosition]);
-        repeat();message("Refinando "+(scanPosition+1)+"/"+scanDistances.length+" · mantenha firme");
+        preview.set(CaptureRequest.LENS_FOCUS_DISTANCE,scanDistances[position]);
+        repeat();message((widePhase?"Busca ampla ":"Refinando ")+(position+1)+"/"+scanDistances.length+" · mantenha firme");
+        h.postDelayed(()->{if(scanning&&token==scanEpoch&&position==scanPosition){scanScores[position]=Double.NaN;advanceScan();}},2400);
     }
     private void scanFrame(CaptureRequest request,TotalCaptureResult result){
         if(!scanning||scanReadPending||!Objects.equals(request.getTag(),"focus:"+scanEpoch+":"+scanPosition))return;
-        Integer ls=result.get(CaptureResult.LENS_STATE);
-        Float fd=result.get(CaptureResult.LENS_FOCUS_DISTANCE);
-        if(ls!=null&&ls==CaptureResult.LENS_STATE_MOVING){scanFrames=0;return;}
-        if(fd==null||Math.abs(fd-scanDistances[scanPosition])>.055f){scanFrames=0;return;}
-        if(++scanFrames<3)return;
+        Integer ls=result.get(CaptureResult.LENS_STATE);Float fd=result.get(CaptureResult.LENS_FOCUS_DISTANCE);
+        if(!stable(ls)||fd==null||Math.abs(fd-scanDistances[scanPosition])>.055f){scanFrames=0;return;}
+        if(++scanFrames<2)return;
         scanFrames=0;scanReadPending=true;
-        final int token=scanEpoch,position=scanPosition;
-        final Handler worker=h;
+        final int token=scanEpoch,position=scanPosition;final Handler worker=h;
+        Integer sensitivity=result.get(CaptureResult.SENSOR_SENSITIVITY);final int iso=sensitivity==null?0:sensitivity;
         runOnUiThread(()->{
-            double score=Double.NaN;
-            android.graphics.Bitmap bm=null;
+            double score=Double.NaN;android.graphics.Bitmap bm=null;
             try{
                 if(scanning&&view.isAvailable()){
                     bm=view.getBitmap(192,256);
-                    if(bm!=null){int[] pixels=new int[192*256];bm.getPixels(pixels,0,192,0,0,192,256);score=PhotoMath.focusScore(pixels,192,256);}
+                    if(bm!=null){int[] pixels=new int[192*256];bm.getPixels(pixels,0,192,0,0,192,256);score=PhotoMath.focusScoreAdaptive(pixels,192,256,iso);}
                 }
             }catch(RuntimeException ignored){}finally{if(bm!=null)bm.recycle();}
             final double value=score;
             if(worker!=null)worker.post(()->{
                 if(!scanning||token!=scanEpoch||position!=scanPosition)return;
                 scanReadPending=false;
-                if(!Double.isFinite(value)){finishContrast(false,"Visor sem amostra confiável.");return;}
+                if(!Double.isFinite(value)){advanceScan();return;}
                 scanSum+=value;
                 if(++scanSamples<2)return;
-                scanScores[position]=scanSum/scanSamples;
-                if(++scanPosition<scanDistances.length){try{nextContrastPosition();}catch(Exception ex){finishContrast(false,"Refinar: "+ex.getMessage());}return;}
-                int center=0;for(int i=1;i<scanDistances.length;i++)if(Math.abs(scanDistances[i]-scanCenter)<Math.abs(scanDistances[center]-scanCenter))center=i;
-                int best=PhotoMath.chooseFocus(scanScores,center);
-                scanBest=scanDistances[best];
-                scanReport="positions="+Arrays.toString(scanDistances)+";scores="+Arrays.toString(scanScores)+";selected="+scanBest;
-                if(scanScores[best]<.00004){finishContrast(false,"Pouco contraste; foco anterior mantido.");return;}
-                finishContrast(true,best==center?"Foco mantido; ganho de contraste insuficiente.":"Foco refinado por contraste.");
+                scanScores[position]=scanSum/scanSamples;advanceScan();
             });
         });
+    }
+    private void advanceScan(){
+        if(!scanning)return;
+        if(++scanPosition<scanDistances.length){try{nextContrastPosition();}catch(Exception ex){finishContrast(false,"Busca: "+ex.getMessage());}return;}
+        int best=FocusPlan.best(scanDistances,scanScores,scanCenter);
+        scanReport+=(widePhase?";wide=":";fine=")+Arrays.toString(scanDistances)+";scores="+Arrays.toString(scanScores);
+        if(best<0){
+            if(autoScan&&nativeGood&&!widePhase){nativeGood=false;scanning=false;scanEpoch++;beginScan(nativeSeed,true,false);return;}
+            finishContrast(false,"Contraste insuficiente.");return;
+        }
+        scanBest=scanDistances[best];
+        if(autoScan&&widePhase){
+            if(FocusPlan.ambiguous(scanScores,best)){finishContrast(false,"Busca ampla inconclusiva.");return;}
+            scanning=false;scanEpoch++;beginScan(scanBest,false,true);return;
+        }
+        if(autoScan&&!nativeGood&&FocusPlan.ambiguous(scanScores,best)){finishContrast(false,"Foco sem contraste distintivo.");return;}
+        scanReport+=";selected="+scanBest;
+        finishContrast(true,"Foco estimado por contraste.");
     }
     private void finishContrast(boolean ok,String msg){
         if(!scanning)return;
         scanning=false;waitingAf=false;scanEpoch++;
-        if(!ok){scanBest=scanCenter;scanReport="inconclusive: "+msg;}
+        try{preview.setTag(null);if(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)))preview.set(CaptureRequest.CONTROL_AE_LOCK,false);}catch(Exception ignored){}
+        if(!autoScan){
+            if(!ok){scanBest=scanCenter;scanReport="inconclusive: "+msg;}
+            setManualFocus(scanBest);confidence(ok?"MF · contraste estimado":"MF · inconclusivo",ok?1:0);message(msg);return;
+        }
+        if(!ok&&nativeGood){message("Refinamento inconclusivo; AF nativo mantido.");hold(nativeSeed,queuedShot);return;}
+        if(!ok){resumeAf();confidence("FOCO · não confirmado",0);message(msg+" Reposicione ou use MF.");return;}
+        hold(scanBest,queuedShot);
+    }
+    private void nativeFailed(boolean take){
+        waitingAf=false;nativeGood=false;
+        if(tracking){resumeAf();confidence("AF-C · não confirmado",0);message("AF-C não travou. Tente novamente.");return;}
+        autoSearch(Float.isFinite(lastFocus)?lastFocus:0,true,take);
+    }
+    private void hold(float d,boolean take){
+        if(!Float.isFinite(d)){resumeAf();message("Distância de foco indisponível.");return;}
+        Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+        if(max==null||max<=0){resumeAf();message("Foco manual indisponível.");return;}
+        heldFocus=Math.max(0,Math.min(max,d));queuedShot=take;settling=true;waitingAf=true;locked=false;holdFrames=0;
+        final int token=++holdEpoch;
         try{
-            preview.setTag(null);
-            if(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE)))preview.set(CaptureRequest.CONTROL_AE_LOCK,false);
-            setManualFocus(scanBest);
-        }catch(Exception ignored){}
-        message(msg+" "+String.format(Locale.US,"%.3f D",scanBest));
+            preview.setTag("hold:"+token);preview.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);
+            preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+            preview.set(CaptureRequest.LENS_FOCUS_DISTANCE,heldFocus);repeat();
+            confidence("FOCO · estabilizando lente",1);
+            h.postDelayed(()->{if(settling&&token==holdEpoch)finishHold(false);},3500);
+        }catch(Exception ex){finishHold(false);}
+    }
+    private void finishHold(boolean ok){
+        if(!settling)return;
+        settling=false;waitingAf=false;holdEpoch++;locked=ok;
+        if(!ok){resumeAf();confidence("FOCO · travamento não confirmado",0);message("A lente não confirmou posição estável.");return;}
+        confidence("FOCO · posição travada",2);message("Foco travado em "+String.format(Locale.US,"%.3f D",heldFocus));
+        if(queuedShot){queuedShot=false;capture();}
+        else if(tracking){final int token=holdEpoch;h.postDelayed(()->{if(!busy&&locked&&token==holdEpoch)resumeAf();},1200);}
     }
     private void startFocus(boolean take){
-        if(session==null||preview==null||busy)return;
-        if(manualMode){manualMode=false;apply(preview);runOnUiThread(()->{manual.setText("AF");distance.setVisibility(View.GONE);fineRow.setVisibility(View.GONE);});}
-        int token=++afToken;waitingAf=false;locked=false;afTriggered=false;
+        if(session==null||preview==null||busy||waitingAf||manualMode)return;
+        int token=++afToken;locked=false;heldFocus=Float.NaN;afTriggered=false;waitingAf=true;takeAfterFocus=take;nativeGood=false;scanReport="native_af";
         try{
+            preview.setTag("native:"+token);preview.set(CaptureRequest.CONTROL_AF_MODE,tracking?CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE:CaptureRequest.CONTROL_AF_MODE_AUTO);
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);session.capture(preview.build(),null,h);
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);repeat();
-            takeAfterFocus=take;waitingAf=true;
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_START);
             session.capture(preview.build(),new CameraCaptureSession.CaptureCallback(){
                 @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest q,TotalCaptureResult r){if(token!=afToken||s!=session)return;afTriggered=true;monitor.onCaptureCompleted(s,q,r);}
-                @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest q,CaptureFailure f){if(token==afToken){waitingAf=false;message("Falha ao iniciar AF.");}}
+                @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest q,CaptureFailure f){if(token==afToken){afToken++;nativeFailed(takeAfterFocus);}}
             },h);
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);repeat();
-            message("Buscando foco…");
-            h.postDelayed(()->{if(token==afToken&&waitingAf){waitingAf=false;locked=false;message("AF sem confirmação em 4 s. Tente novamente ou MF.");}},4000);
-        }catch(Exception e){waitingAf=false;message("AF: "+e.getMessage());}
+            confidence("FOCO · AF nativo",0);message("Buscando foco…");
+            h.postDelayed(()->{if(token==afToken&&waitingAf&&!scanning&&!settling){afToken++;nativeFailed(takeAfterFocus);}},4000);
+        }catch(Exception e){afToken++;nativeFailed(takeAfterFocus);}
     }
     private void shutter(){
         if(session==null||busy)return;
-        if(scanning){message("Refinando foco. Fotografe quando concluir.");return;}
+        if(scanning||settling){if(autoScan||settling)queuedShot=true;else message("Aguarde o refinamento MF.");return;}
         if(waitingAf){takeAfterFocus=true;return;}
-        if(manualMode){if(lensState!=null&&lensState==CaptureResult.LENS_STATE_MOVING){message("Lente em movimento. Aguarde e fotografe novamente.");return;}capture();}
-        else if(locked)capture();else startFocus(true);
+        if(manualMode){if(!stable(lensState)){message("Lente sem confirmação de estabilidade. Aguarde.");return;}capture();}
+        else if(locked&&Float.isFinite(heldFocus))capture();
+        else startFocus(true);
     }
     private void cycleZoom(){
-        if(busy||waitingAf||preview==null)return;zoomIndex=(zoomIndex+1)%ratios.length;ratio=ratios[zoomIndex];locked=false;
+        if(busy||waitingAf||preview==null)return;zoomIndex=(zoomIndex+1)%ratios.length;ratio=ratios[zoomIndex];locked=false;heldFocus=Float.NaN;holdEpoch++;
         try{apply(preview);repeat();runOnUiThread(()->zoom.setText(zoomLabels[zoomIndex]));message("Zoom solicitado à ID 4. DNG pode manter sensor inteiro.");}catch(Exception e){message("Zoom: "+e.getMessage());}
     }
     private void cycleEv(){
@@ -419,10 +494,11 @@ public class MainActivity extends Activity {
         if(busy||waitingAf||preview==null)return;
         try{
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);session.capture(preview.build(),null,h);
-            manualMode=!manualMode;locked=false;if(manualMode){Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);if(max!=null&&max>0)manualDiopters=Math.min(max,.888f);}scanReport="not_run";apply(preview);repeat();if(manualMode)setManualFocus(manualDiopters);
-            runOnUiThread(()->{manual.setText(manualMode?"MF":"AF");distance.setVisibility(manualMode?View.VISIBLE:View.GONE);fineRow.setVisibility(manualMode?View.VISIBLE:View.GONE);});
+            if(manualMode){manualMode=false;tracking=false;}else if(!tracking){tracking=true;}else{tracking=false;manualMode=true;Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);if(max!=null&&max>0)manualDiopters=Math.max(0,Math.min(max,Float.isFinite(lastFocus)?lastFocus:.888f));}
+            locked=false;heldFocus=Float.NaN;scanReport="not_run";apply(preview);repeat();if(manualMode)setManualFocus(manualDiopters);
+            runOnUiThread(()->{manual.setText(manualMode?"MF":tracking?"AF-C":"AF");distance.setVisibility(manualMode?View.VISIBLE:View.GONE);fineRow.setVisibility(manualMode?View.VISIBLE:View.GONE);});
             runOnUiThread(()->focus.setText(manualMode?"◎ REFINAR":"◎ FOCAR"));
-            message(manualMode?"Ajuste a distância ou toque REFINAR.":"AF automático selecionado.");
+            confidence(manualMode?"MF · ajuste manual":tracking?"AF-C · contínuo":"AF · adaptativo",0);message(manualMode?"Ajuste ou toque REFINAR.":tracking?"AF-C: captura sem varredura lenta.":"AF adaptativo: busca e refinamento.");
         }catch(Exception e){message("MF: "+e.getMessage());}
     }
     private void cycleBurst(){if(busy||waitingAf)return;burstIndex=(burstIndex+1)%burstOptions.length;int n=burstOptions[burstIndex];runOnUiThread(()->burstButton.setText(n==1?"Foto 1×":"Max RAW "+n));message(n==1?"Captura individual.":"Max RAW: mantenha o celular firme; movimento pode reduzir a fusão.");}
@@ -436,7 +512,7 @@ public class MainActivity extends Activity {
             CaptureRequest.Builder b=camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(rawReader.getSurface());if(withJpeg)b.addTarget(jpegReader.getSurface());apply(b);
             captureOrientation=orientation();
-            if(!manualMode&&locked&&!Float.isNaN(lastFocus)){b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);b.set(CaptureRequest.LENS_FOCUS_DISTANCE,lastFocus);}
+            if(!manualMode&&locked&&Float.isFinite(heldFocus)){b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);b.set(CaptureRequest.LENS_FOCUS_DISTANCE,heldFocus);}
             int[] nr=chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
             if(withJpeg&&nr!=null&&Arrays.stream(nr).anyMatch(x->x==CaptureRequest.NOISE_REDUCTION_MODE_FAST))b.set(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_FAST);
             if(withJpeg){b.set(CaptureRequest.JPEG_QUALITY,(byte)100);b.set(CaptureRequest.JPEG_ORIENTATION,captureOrientation);}
@@ -464,7 +540,7 @@ public class MainActivity extends Activity {
             final int frame=burstDone;
             if(burstGoal>1)message("Max RAW "+(frame+1)+"/"+burstGoal+" · mantenha firme");
             session.capture(request,new CameraCaptureSession.CaptureCallback(){
-                @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult r){if(token!=captureToken||!busy)return;stillResult=r;finishIfReady();}
+                @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult r){if(token!=captureToken||!busy)return;Float actual=r.get(CaptureResult.LENS_FOCUS_DISTANCE);float expected=manualMode?manualDiopters:heldFocus;if(burstGoal>1&&(actual==null||!Float.isFinite(actual)||Math.abs(actual-expected)>.08f)){failCapture("Max interrompido: posição de foco divergente.");return;}stillResult=r;finishIfReady();}
                 @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest req,CaptureFailure f){if(token==captureToken)failCapture("Captura recusada: "+f.getReason());}
             },h);
             h.postDelayed(()->{if(token==captureToken&&busy&&burstDone==frame)failCapture("Captura não retornou todos os dados em 15 s.");},15000);
@@ -494,7 +570,7 @@ public class MainActivity extends Activity {
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Salvo: "+name+" · Downloads/RenoNativeRaw (DNG e ficha)."+(withJpeg?" JPEG na galeria.":""));
         }catch(Exception e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Falha ao gravar: "+e.getMessage());}
-        finally{busy=false;locked=false;clearImages();stillResult=null;}
+        finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();}
     }
     private void collectBurst(){
         try{
@@ -549,7 +625,7 @@ public class MainActivity extends Activity {
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Max salvo: RAW "+raw.used+"/"+burstGoal+". "+(precision?renderStatus:"JPEG "+jpeg.used+"/"+burstGoal)+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
         }catch(Exception|OutOfMemoryError e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Max falhou: "+e.getMessage());}
-        finally{busy=false;locked=false;clearImages();stillResult=null;cleanBurst();}
+        finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();cleanBurst();}
     }
     private void cleanBurst(){
         if(burstDir!=null){File[] list=burstDir.listFiles();if(list!=null)for(File f:list)f.delete();burstDir.delete();burstDir=null;}
@@ -562,10 +638,10 @@ public class MainActivity extends Activity {
         if(u==null)throw new IOException("MediaStore recusou "+name);return u;
     }
     private OutputStream requireStream(Uri u)throws IOException{OutputStream o=getContentResolver().openOutputStream(u);if(o==null)throw new IOException("Arquivo sem saída.");return o;}
-    private void failCapture(String msg){busy=false;locked=false;stillResult=null;clearImages();cleanBurst();message(msg);}
+    private void failCapture(String msg){busy=false;locked=false;stillResult=null;clearImages();cleanBurst();resumeAf();message(msg);}
     private void clearImages(){if(pendingRaw!=null){pendingRaw.close();pendingRaw=null;}if(pendingJpeg!=null){pendingJpeg.close();pendingJpeg=null;}}
     private void closeCamera(){
-        generation++;afToken++;captureToken++;scanEpoch++;scanning=false;opening=false;waitingAf=false;busy=false;locked=false;stillResult=null;clearImages();cleanBurst();
+        generation++;afToken++;captureToken++;scanEpoch++;holdEpoch++;settling=false;scanning=false;heldFocus=Float.NaN;opening=false;waitingAf=false;busy=false;locked=false;stillResult=null;clearImages();cleanBurst();
         if(session!=null){session.close();session=null;}if(camera!=null){camera.close();camera=null;}
         if(rawReader!=null){rawReader.close();rawReader=null;}if(jpegReader!=null){jpegReader.close();jpegReader=null;}if(surface!=null){surface.release();surface=null;}preview=null;
     }

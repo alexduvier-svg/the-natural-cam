@@ -31,16 +31,18 @@ jobs:
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.BayerRowsTest
           javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/PhotoMath.java RenoNativeRaw/tests/PhotoMathTest.java
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.PhotoMathTest
+          javac -cp /tmp/reno-tests -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/FocusPlan.java RenoNativeRaw/tests/FocusPlanTest.java
+          java -cp /tmp/reno-tests br.com.duvier.renonativeraw.FocusPlanTest
       - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug lintDebug
       - name: Verify signed APK
         run: |
           APK=RenoNativeRaw/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          cp "$APK" RenoNativeRaw-0.1.5-teste.apk
-          sha256sum RenoNativeRaw-0.1.5-teste.apk > SHA256SUMS.txt
+          cp "$APK" RenoNativeRaw-0.1.6-teste.apk
+          sha256sum RenoNativeRaw-0.1.6-teste.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RenoNativeRaw-0.1.5-teste
+          name: RenoNativeRaw-0.1.6-teste
           path: |
-            RenoNativeRaw-0.1.5-teste.apk
+            RenoNativeRaw-0.1.6-teste.apk
             SHA256SUMS.txt
