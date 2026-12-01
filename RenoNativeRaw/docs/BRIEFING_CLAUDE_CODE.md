@@ -187,3 +187,15 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - Etiquetas do MAX.dng novo contra o ORIGINAL.dng (do Android) da mesma captura.
   - Tempos com APK sem depuração.
   - Cor OPPO e nitidez forte a 100 %.
+
+## 19. 0.1.12 no aparelho (01/12/2026 12:26 e 12:30)
+- **Tempo (APK sem depuração):** captura 0,64–0,66 s, fusão 12 s, DNG com limpeza 2 s, revelação com acabamento 7 s, total até a ficha 23 s. Na 0.1.11 eram 35 + 208 s.
+- **DNG:** MAX.dng e ORIGINAL.dng em `DCIM/RenoNativeRaw`, visíveis na galeria.
+  - O MAX.dng próprio de 16 bits tem as mesmas etiquetas do ORIGINAL.dng do Android, salvo as esperadas (16 bits, descrição, faixa única, perfil de ruído dividido pelas amostras). Ponto neutro e GainMap idênticos.
+  - ISO: Android grava 2000 e o app grava 1987, o valor de `SENSOR_SENSITIVITY`.
+- **Defeito encontrado:** `SENSOR_NOISE_PROFILE` vem na **ordem do mosaico** (BGGR nesta tele: B, G, G, R), não em R, Geven, Godd, B. O app trocou R e B no perfil de ruído do DNG e na limpeza do RAW (σ de R e B trocados, razão cerca de 1,6). Corrigir na próxima versão: escolher o par pela posição da cor no CFA.
+- **NATURAL contra o JPEG da OPPO, a 100 %:**
+  - 12:26, Cor OPPO e nitidez sim: saturação 0,183 contra 0,181; média 93 contra 94; sombras p10 32 contra 26; detalhe 5,96 contra 7,61; ruído 0,80 contra 1,31. Visualmente muito próximo, mais limpo.
+  - 12:30, cor natural e nitidez forte: saturação 0,127 contra 0,177 (como esperado); detalhe 4,00 contra 4,70; ruído 0,88 contra 1,47.
+- **A observar:** em 12:26 o refinamento de foco escolheu a ponta da faixa (0,093 D; contrastes em U). Ver se isso se repete.
+- **Pendências:** o painel Ajustes aberto encolhe o visor; o Lightroom ainda não foi testado com o MAX.dng novo (só o Duvier pode); RAW de 50 MP (pesquisa).
