@@ -145,3 +145,16 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - Nos 544 pixels de blocos realmente saturados (reflexo da janela nos óculos), os pixels magenta caem de 49 % (A, 0.1.9) e 42 % (B) para 7 % (C e completa). O reflexo deixa de sair rosado.
   - O sombreamento clareia os cantos até 1,84× e, junto, o ruído de cor dos cantos de uma foto única. Na Max a fusão corta esse ruído (−79 % na parede).
 - **Defeito da ficha:** `magenta_px` (máx. > 200 e min(R,B) − G > 20) conta também ruído de cor em paredes claras. Nesta foto subiu de 199 para 2850 sem haver realce magenta. Corrigir na próxima versão: contar só onde algum canal passa de 97 % da saturação. Até lá, não usar esse número.
+
+## 16. Max da 0.1.10 no aparelho (01/12/2026 10:14–10:25)
+- **NATURAL novo contra o JPEG da OPPO** (`101440_338`, Precisão, 16/16):
+  - Parede 168,7 contra 169,6: brilho igual. Ruído 0,89 contra 1,34: menos ruído.
+  - Detalhe no rótulo 4,6 contra 8,9: mais macio, porque a OPPO aplica nitidez e o app não.
+  - Sem cantos escuros; mapa 17×17 aplicado (ganho 1,00–1,81); EXIF ok.
+- **Clássico contra Precisão** (MAX.dng, revelação mínima idêntica):
+  - Detalhe no rótulo 11,24 (`102512_922`, Clássico) contra 11,25 (`101440_338`, Precisão).
+  - Ruído na parede 1,24 % contra 1,03 %.
+  - **O subpixel bilinear do Precisão não custa detalhe; essa hipótese foi descartada.** A diferença para o X8 vem da óptica e do sensor, e o X8/OPPO ainda aplica nitidez.
+- **Comparar não rodou:** só estava ligado na Max em Clássico, e o Clássico não gera NATURAL. Na tela, deixar claro que Comparar só vale no Precisão.
+- **Lentidão explicada:** `101440_338` levou `t_fuse_ms`=449 218 com `process_cpu_ms`=53 498 e temperatura 0. A thread ficou parada cerca de 88 % do tempo, compatível com o congelamento de apps em segundo plano do Android quando o Duvier sai para a galeria. A Max seguinte esperou 449 s na fila. Correção: serviço em primeiro plano (notificação "Processando") enquanto houver Max na fila.
+- **Próximos:** serviço em primeiro plano; `magenta_px` só em áreas saturadas; aviso de Comparar só no Precisão. Nitidez do NATURAL é decisão do Duvier (a regra atual proíbe nitidez artificial).
