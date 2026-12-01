@@ -138,3 +138,10 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - O motor Precisão interpola os quadros com subpixel bilinear, o que amacia.
   - O RAW do X8 já vem processado pela OPPO.
 - **Próximo teste barato:** Clássico contra Precisão na mesma cena (o Clássico usa deslocamentos inteiros, sem interpolação).
+
+## 15. 0.1.10 no aparelho e no PC (01/12/2026 10:14)
+- Instalada no Reno (`natural110`) e abre normalmente. As duas fotos do Duvier (`RENO_20261201_101406_232` e `_101421_665`) foram feitas em **Foto**, que não gera NATURAL nem as versões do Comparar. A revelação nova ainda não rodou no celular.
+- No PC, com o mesmo `BayerRows` sobre o DNG de `101421_665`, ISO 2750, foto única:
+  - Nos 544 pixels de blocos realmente saturados (reflexo da janela nos óculos), os pixels magenta caem de 49 % (A, 0.1.9) e 42 % (B) para 7 % (C e completa). O reflexo deixa de sair rosado.
+  - O sombreamento clareia os cantos até 1,84× e, junto, o ruído de cor dos cantos de uma foto única. Na Max a fusão corta esse ruído (−79 % na parede).
+- **Defeito da ficha:** `magenta_px` (máx. > 200 e min(R,B) − G > 20) conta também ruído de cor em paredes claras. Nesta foto subiu de 199 para 2850 sem haver realce magenta. Corrigir na próxima versão: contar só onde algum canal passa de 97 % da saturação. Até lá, não usar esse número.
