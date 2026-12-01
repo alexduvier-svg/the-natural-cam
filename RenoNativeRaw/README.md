@@ -126,3 +126,9 @@ Pacote `br.com.duvier.renonativeraw.natural112`, versionCode 13. Pedido do Duvie
 - **Ajustes reorganizados em linhas de dois** (o "Comparar" tem linha própria e não fica mais cortado).
 - **Ficha:** `max_dng=proprio_16bit;preto;branco;dng_limpeza;...`, `jpeg_cor` e `dng_pasta`.
 - **Testes:** novos `DngWriterTest` (158 verificações, relendo com leitor TIFF independente) e `BayerDenoiseTest` (20); `FinishTest` com nitidez forte; `DevelopTest` com a curva da Cor OPPO. Os 12 conjuntos passam.
+
+## 0.1.13 — laboratório (quadros da rajada), perfil de ruído corrigido, Ajustes por cima do visor
+Pacote `br.com.duvier.renonativeraw.natural113`, versionCode 14. A imagem só muda pela correção do perfil de ruído.
+- **Ajustes → "Lab: quadros sim/não"** (padrão não): cada Max grava também os 16 quadros RAW, cada um como DNG com os próprios metadados (`DngCreator`), em `Download/RenoNativeRaw/lab` (fora da galeria, cerca de 400 MB por Max). Servem para desenvolver e provar no PC a fusão nova com dados reais. A ficha registra `lab_quadros`.
+- **Perfil de ruído:** `SENSOR_NOISE_PROFILE` vem na ordem do mosaico (B, G, G, R nesta tele). Agora o par de cada cor é escolhido pela posição dela no CFA, como faz o `DngCreator`. Na 0.1.12, R e B estavam trocados no DNG e na limpeza do RAW.
+- **Ajustes:** o painel abre por cima do visor, com rolagem, e o visor não encolhe mais.

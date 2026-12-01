@@ -3,11 +3,11 @@ android {
     namespace 'br.com.duvier.renonativeraw'
     compileSdk 36
     defaultConfig {
-        applicationId 'br.com.duvier.renonativeraw.natural112'
+        applicationId 'br.com.duvier.renonativeraw.natural113'
         minSdk 31
         targetSdk 36
-        versionCode 13
-        versionName '0.1.12-teste'
+        versionCode 14
+        versionName '0.1.13-teste'
     }
     buildTypes {
         // 0.1.12: the delivered APK is non-debuggable (much faster fusion and development on the phone).

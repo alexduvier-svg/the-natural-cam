@@ -199,3 +199,21 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - 12:30, cor natural e nitidez forte: saturação 0,127 contra 0,177 (como esperado); detalhe 4,00 contra 4,70; ruído 0,88 contra 1,47.
 - **A observar:** em 12:26 o refinamento de foco escolheu a ponta da faixa (0,093 D; contrastes em U). Ver se isso se repete.
 - **Pendências:** o painel Ajustes aberto encolhe o visor; o Lightroom ainda não foi testado com o MAX.dng novo (só o Duvier pode); RAW de 50 MP (pesquisa).
+
+## 20. Revisão do plano (01/12/2026, depois do teste no Lightroom)
+- **Resultado do Duvier no Lightroom:** o MAX.dng (0.1.12) ficou com menos detalhe e mais ruído e manchas que o ORIGINAL.dng.
+- **Medição** (demosaico do app em resolução total, captura `123018_870`):
+  - Na Colgate, o MAX tem 36 % menos alta frequência que o ORIGINAL; o texto pequeno some.
+  - O celular derivou 18 × 10 px em 0,5 s, e o Precisão alinhou cada quadro com fração de pixel, interpolando bilinear no plano de cada cor.
+  - Simulação só dessa interpolação sobre o ORIGINAL: energia 0,0102 contra 0,0098 do MAX real. A simulação também tira ruído, então a prova é média.
+  - As medições anteriores, com revelação por blocos 2×2, não enxergavam esse borrado.
+- **Decisões do Duvier:**
+  1. Os arquivos devem sair **já editados**.
+  2. O visual de referência é o **Find X8 Ultra**.
+  3. O MAX.dng abre **já editado no Lightroom**: ajustes em XMP dentro do DNG, todos mexíveis.
+  4. Fusão nova pelo método do artigo do Google (Hasinoff et al., SIGGRAPH Asia 2016): alinhamento por blocos sem interpolação e fusão robusta em frequência, escrita do zero a partir do artigo, sem copiar código. O Duvier assume o aviso de patente registrado.
+- **Plano:**
+  - **0.1.13:** laboratório (gravar os quadros), correção do perfil de ruído e Ajustes por cima do visor.
+  - **No PC, com os quadros reais:** a fusão nova precisa dar detalhe maior ou igual ao do ORIGINAL e ruído menor que o do MAX atual. Sem essa prova, não sigo.
+  - **0.1.14:** a fusão nova no app, com o Precisão mantido para comparação.
+  - **0.1.15:** visual X8 no JPEG e XMP do Lightroom no MAX.dng, calibrados no DNG do X8 da mesma cena (`IMG20261201100214.dng`).

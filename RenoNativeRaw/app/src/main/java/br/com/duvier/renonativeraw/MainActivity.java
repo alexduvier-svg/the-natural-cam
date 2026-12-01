@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.12-teste";
+    static final String VERSION = "0.1.13-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -45,7 +45,9 @@ public class MainActivity extends Activity {
     private float lastFocus = Float.NaN;
     private int captureOrientation;
     private Button engineButton, renderButton, settingsButton, compareButton, sharpenButton, noiseButton;
-    private boolean compareDevelop, vividColor;
+    private boolean compareDevelop, vividColor, labFrames;
+    private Button labButton;
+    private ScrollView settingsScroll;
     private int sharpenLevel, dngCleanLevel;
     private Button colorButton, dngButton;
     private int noiseLevel;
@@ -65,7 +67,7 @@ public class MainActivity extends Activity {
     private static volatile java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     private boolean gateHeld;
     static final class Job{
-        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare,vivid;int nr,sharpen,dngClean;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
+        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare,vivid,lab;int nr,sharpen,dngClean;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
         CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
     }
     private static synchronized Handler processor(){
@@ -133,7 +135,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("reno",MODE_PRIVATE);
         burstIndex=Math.max(0,Math.min(burstOptions.length-1,prefs.getInt("burst",0)));
         zoomIndex=Math.max(0,Math.min(ratios.length-1,prefs.getInt("zoom",0)));ratio=ratios[zoomIndex];
-        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);sharpenLevel=prefs.getInt("sharpenLevel",Finish.SHARP_NORMAL);vividColor=prefs.getBoolean("vivid",true);dngCleanLevel=prefs.getInt("dngClean",BayerDenoise.LIGHT);noiseLevel=prefs.getInt("noise",Finish.NR_LIGHT);
+        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);labFrames=prefs.getBoolean("lab",false);sharpenLevel=prefs.getInt("sharpenLevel",Finish.SHARP_NORMAL);vividColor=prefs.getBoolean("vivid",true);dngCleanLevel=prefs.getInt("dngClean",BayerDenoise.LIGHT);noiseLevel=prefs.getInt("noise",Finish.NR_LIGHT);
         if(GATE.inUse()==0)cleanOrphans();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff000000);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(10)+bars.left,dp(4)+bars.top,dp(10)+bars.right,dp(8)+bars.bottom);return insets;});
@@ -184,6 +186,7 @@ public class MainActivity extends Activity {
         colorButton=button(r5,colorLabel(),()->post(()->{vividColor=!vividColor;prefs.edit().putBoolean("vivid",vividColor).apply();runOnUiThread(()->colorButton.setText(colorLabel()));message(vividColor?"Cor OPPO no JPEG: saturação e contraste calibrados no JPEG da OPPO.":"Cor natural no JPEG: sem reforço de cor nem contraste.");}));
         dngButton=button(r5,dngLabel(),()->post(()->{dngCleanLevel=dngCleanLevel==BayerDenoise.LIGHT?BayerDenoise.OFF:BayerDenoise.LIGHT;prefs.edit().putInt("dngClean",dngCleanLevel).apply();runOnUiThread(()->dngButton.setText(dngLabel()));message(dngCleanLevel==BayerDenoise.LIGHT?"MAX.dng 16 bits com limpeza leve no RAW (sem nitidez, sem cor): o resto fica para o Lightroom.":"MAX.dng 16 bits sem limpeza: fusão pura.");}));
         settingsPanel.addView(r5);
+        labButton=button(r6,labLabel(),()->post(()->{labFrames=!labFrames;prefs.edit().putBoolean("lab",labFrames).apply();runOnUiThread(()->labButton.setText(labLabel()));message(labFrames?"Laboratório: cada Max grava também os quadros RAW (cerca de 400 MB) em Download/RenoNativeRaw/lab.":"Laboratório desligado.");}));
         settingsPanel.addView(r6);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
@@ -202,7 +205,9 @@ public class MainActivity extends Activity {
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){}
         });
-        root.addView(settingsPanel);
+        settingsPanel.setVisibility(View.VISIBLE);settingsPanel.setPadding(dp(6),dp(6),dp(6),dp(6));
+        settingsScroll=new ScrollView(this);settingsScroll.addView(settingsPanel);settingsScroll.setBackground(round(0xE6101010,dp(14)));settingsScroll.setVisibility(View.GONE);
+        frame.addView(settingsScroll,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         // Zoom and capture mode: one tap each, current choice highlighted.
         LinearLayout zr=chipRow(root);
         for(int i=0;i<zoomChips.length;i++){final int k=i;zoomChips[i]=chip(zr,zoomLabels[i],()->post(()->selectZoom(k)));}
@@ -268,10 +273,11 @@ public class MainActivity extends Activity {
         if(manualMode)startContrast();else startFocus(false);
     }
     private String sharpenLabel(){return sharpenLevel==Finish.SHARP_STRONG?"Nitidez: forte":sharpenLevel==Finish.SHARP_NORMAL?"Nitidez: sim":"Nitidez: não";}
+    private String labLabel(){return labFrames?"Lab: quadros sim":"Lab: quadros não";}
     private String colorLabel(){return vividColor?"Cor: OPPO":"Cor: natural";}
     private String dngLabel(){return dngCleanLevel==BayerDenoise.LIGHT?"DNG: limpeza leve":"DNG: sem limpeza";}
     private String noiseLabel(){return noiseLevel==Finish.NR_STRONG?"Ruído: forte":noiseLevel==Finish.NR_LIGHT?"Ruído: leve":"Ruído: sem limpeza";}
-    private void toggleSettings(){boolean open=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(open?View.VISIBLE:View.GONE);settingsButton.setText(open?"Fechar":"Ajustes");}
+    private void toggleSettings(){boolean open=settingsScroll.getVisibility()!=View.VISIBLE;settingsScroll.setVisibility(open?View.VISIBLE:View.GONE);settingsButton.setText(open?"Fechar":"Ajustes");}
     private void shutterState(boolean capturing){runOnUiThread(()->{if(shot!=null){shot.setAlpha(capturing?.35f:1f);}});}
     private void updateBadge(){int n=GATE.inUse()-(gateHeld?1:0);if(queueBadge==null)return;queueBadge.setVisibility(n>0?View.VISIBLE:View.GONE);queueBadge.setText(n==1?"Processando 1":"Processando "+n);}
     private void refreshBadge(){runOnUiThread(this::updateBadge);}
@@ -847,7 +853,7 @@ public class MainActivity extends Activity {
             stopWriter();pool.clear();pool=null;
             Job j=new Job();int n=burstGoal;
             j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
-            j.compare=compareDevelop;j.nr=noiseLevel;j.sharpen=sharpenLevel;j.vivid=vividColor;j.dngClean=dngCleanLevel;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
+            j.compare=compareDevelop;j.lab=labFrames;j.nr=noiseLevel;j.sharpen=sharpenLevel;j.vivid=vividColor;j.dngClean=dngCleanLevel;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
             j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
             for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
             j.captureReport=captureReport(j);
@@ -921,12 +927,16 @@ public class MainActivity extends Activity {
         }catch(Exception ex){return "falhou "+ex.getMessage();}
     }
     private static double[] matrix(ColorSpaceTransform t){if(t==null)return null;double[] m=new double[9];for(int y=0;y<3;y++)for(int x=0;x<3;x++)m[y*3+x]=t.getElement(x,y).doubleValue();return m;}
-    /** Camera2 noise profile (S,O per CFA channel R, Geven, Godd, B) as S,O per color R,G,B for one frame. */
-    private static double[] noiseProfile(CaptureResult r){
+    /**
+     * Camera2 noise profile as S,O per color R,G,B for one frame. The pairs come in the sensor's CFA order
+     * (BGGR on this tele: B, G, G, R), as DngCreator reads them; 0.1.12 assumed R first and swapped R and B.
+     */
+    static double[] noiseProfile(CaptureResult r,int[] cfa){
         android.util.Pair<Double,Double>[] np=r.get(CaptureResult.SENSOR_NOISE_PROFILE);
-        if(np==null||np.length<3)return null;
-        int g=1,b=np.length>=4?3:2;
-        double[] out={np[0].first,np[0].second,np[g].first,np[g].second,np[b].first,np[b].second};
+        if(np==null||np.length<4||cfa==null||cfa.length!=4)return null;
+        int[] at=new int[3];java.util.Arrays.fill(at,-1);for(int p=3;p>=0;p--)at[cfa[p]]=p;
+        for(int v:at)if(v<0)return null;
+        double[] out={np[at[0]].first,np[at[0]].second,np[at[1]].first,np[at[1]].second,np[at[2]].first,np[at[2]].second};
         for(double v:out)if(!Double.isFinite(v)||v<0)return null;
         return out;
     }
@@ -951,7 +961,7 @@ public class MainActivity extends Activity {
         android.util.Rational[] neutral=r.get(CaptureResult.SENSOR_NEUTRAL_COLOR_POINT);
         if(neutral==null||neutral.length!=3)throw new IOException("Ponto neutro ausente.");
         in.asShotNeutral=new double[]{neutral[0].doubleValue(),neutral[1].doubleValue(),neutral[2].doubleValue()};
-        double[] np=noiseProfile(r);
+        double[] np=noiseProfile(r,in.cfa);
         if(np!=null){in.noiseProfile=new double[6];for(int i=0;i<6;i++)in.noiseProfile[i]=np[i]/Math.max(1,meanSamples);}
         LensShadingMap map=r.get(CaptureResult.STATISTICS_LENS_SHADING_CORRECTION_MAP);
         if(map!=null){int cols=map.getColumnCount(),rows=map.getRowCount();float[] g=new float[cols*rows*4];
@@ -992,13 +1002,28 @@ public class MainActivity extends Activity {
             try(OutputStream out=requireStream(cr,original);DngCreator dc=new DngCreator(chars,ref.result)){
                 dc.setOrientation(j.exif);dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(BurstFusion.readBytes(ref.raw)),0);
             }
+            String labLog="nao";
+            if(j.lab){
+                // 0.1.13 lab: each frame as its own DNG with its own metadata, for offline merge development.
+                long lab0=SystemClock.elapsedRealtimeNanos();int saved=0;
+                for(BurstFusion.Frame fr:frames){
+                    ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.DISPLAY_NAME,j.name+"_f"+String.format(Locale.US,"%02d",fr.index)+".dng");
+                    v.put(MediaStore.MediaColumns.MIME_TYPE,"image/x-adobe-dng");v.put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/RenoNativeRaw/lab");
+                    Uri u=cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);if(u==null)continue;
+                    try(OutputStream out=requireStream(cr,u);DngCreator dc=new DngCreator(chars,fr.result)){
+                        dc.setOrientation(j.exif);dc.setDescription("Reno lab frame "+fr.index+" of "+j.goal+(fr==ref?" (reference)":""));
+                        dc.writeByteBuffer(out,new Size(fr.width,fr.height),ByteBuffer.wrap(BurstFusion.readBytes(fr.raw)),0);saved++;
+                    }catch(Exception ex){try{cr.delete(u,null,null);}catch(Exception ignored){}}
+                }
+                labLog="quadros="+saved+";pasta=Download/RenoNativeRaw/lab;ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-lab0);
+            }
             Uri jpgRef=createFile(cr,j.name+"_ORIGINAL.jpg","image/jpeg",true);created.add(jpgRef);
             try(OutputStream out=requireStream(cr,jpgRef);InputStream in=new FileInputStream(jpegFrame.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
             String dngLog="nao_gravado";
             if(raw.used>1){
                 DngWriter.Info info=dngInfo(chars,ref.result,ref.width,ref.height,j,raw.used,raw.meanSamples);
                 long clean0=SystemClock.elapsedRealtimeNanos();
-                double[] single=noiseProfile(ref.result);
+                double[] single=noiseProfile(ref.result,info.cfa);
                 String cleanLog=single==null?"dng_limpeza=sem_modelo_de_ruido":BayerDenoise.apply(raw.bytes,ref.width,ref.height,info.cfa,info.black[0],info.white,single,raw.meanSamples,j.dngClean);
                 Uri d=createFile(cr,j.name+"_MAX.dng","image/x-adobe-dng",true);created.add(d);
                 try(OutputStream out=new java.io.BufferedOutputStream(requireStream(cr,d),1<<20)){DngWriter.write(out,info,raw.bytes);}
@@ -1051,7 +1076,7 @@ public class MainActivity extends Activity {
                 +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-j.startNs)
                 +"\nprocess_heap_peak_mb="+(heap>>20)+"\nprocess_priority=default\nprocess_cpu_ms="+BurstTiming.ms(Debug.threadCpuTimeNanos()-cpu0)
                 +"\nthermal_status_start="+thermal0+"\nthermal_status_end="+(pm==null?-1:pm.getCurrentThermalStatus())+"\n"
-                +"develop_version=0.1.12\ndevelop_compare="+j.compare+"\njpeg_nitidez="+j.sharpen+"\njpeg_limpeza="+j.nr+"\njpeg_cor="+(j.vivid?"oppo":"natural")+"\nmax_dng="+dngLog+"\ndng_pasta=DCIM/RenoNativeRaw\nservico_primeiro_plano=sim\ndevelop="+developLog+"\n"
+                +"develop_version=0.1.12\ndevelop_compare="+j.compare+"\njpeg_nitidez="+j.sharpen+"\njpeg_limpeza="+j.nr+"\njpeg_cor="+(j.vivid?"oppo":"natural")+"\nmax_dng="+dngLog+"\nlab_quadros="+labLog+"\ndng_pasta=DCIM/RenoNativeRaw\nservico_primeiro_plano=sim\ndevelop="+developLog+"\n"
                 +resultInfo(ref.result)+j.caps;
             try(OutputStream out=requireStream(cr,meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(u,v,null,null);}
