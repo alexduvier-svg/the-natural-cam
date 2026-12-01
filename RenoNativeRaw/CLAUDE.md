@@ -5,7 +5,7 @@ App Android experimental, separado do Natural Cam, que captura RAW (DNG) pela Ca
 **teleobjetiva ID 4** do OPPO Reno16 Pro (CPH2863): 12,19 mm, f/2.8, RAW_SENSOR 4096×3072
 (saída binada de um sensor de 50 MP; a OPPO declara OIS de 2 eixos nessa lente). Faz fusão
 própria de vários RAW ("Max RAW", motores Clássico e Precisão) e revela um JPEG "NATURAL".
-Pacote atual: `br.com.duvier.renonativeraw.natural110`, versão `0.1.10-teste` (versionCode 11).
+Pacote atual: `br.com.duvier.renonativeraw.natural111`, versão `0.1.11-teste` (versionCode 12).
 Código: `app/src/main/java/br/com/duvier/renonativeraw/` (Java, sem dependências externas).
 
 ## Para quem
@@ -17,8 +17,11 @@ Find X8 Ultra, cor e pele naturais; o app não pode inventar cores nem detalhes.
 1. **Foto pior que a câmera original reprova a entrega**, mesmo com código correto. Por isso
    toda mudança de imagem precisa de comparação antes/depois na mesma cena.
 2. **A fotografia diurna é a referência.** Nenhuma melhoria noturna pode piorar o dia.
-3. **Nada de dados inventados:** sem IA generativa, sem nitidez artificial na captura, sem
-   cores criadas. O DNG ORIGINAL sai intacto; fusão e revelação são arquivos separados.
+3. **Nada de dados inventados:** sem IA generativa, sem cores criadas. O DNG ORIGINAL sai
+   intacto; fusão e revelação são arquivos separados. **Decisão do Duvier em 01/12/2026:** o
+   MAX.dng (24 MB) sai com o máximo de qualidade e **sem** nitidez nem limpeza de ruído; o
+   JPEG NATURAL tem nitidez e limpeza de ruído **opcionais** (Ajustes: Nitidez sim/não,
+   Ruído leve/forte/sem limpeza), ligadas por padrão.
 4. **Sem troca silenciosa de lente:** se a ID 4 não abrir, avise; não use a principal.
 
 ## Estado e diagnóstico

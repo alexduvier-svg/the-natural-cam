@@ -51,6 +51,9 @@ public class DevelopTest {
   float[] m=at(off,10,10);t(m[0]>m[1]+.3f&&m[2]>m[1]+.1f); // the 0.1.9 defect: magenta
   BayerRows on=new BayerRows(raw(0,w,h,v,null),w,h,0,new float[]{64,64,64,64},4064,gains);on.clipHighlights=true;
   float[] n=at(on,10,10);near(n[0],n[1],.005f);near(n[2],n[1],.005f); // neutral white
+  // 0.1.11 ficha metric: saturation fraction measured before clipping (>=1 when blown, <0.9 when not).
+  BayerRows tr=new BayerRows(raw(0,w,h,v,null),w,h,0,new float[]{64,64,64,64},4064,gains);tr.trackSaturation=true;tr.clipHighlights=true;at(tr,10,10);t(tr.lastFrac>=.97f);
+  BayerRows tq=new BayerRows(raw(0,w,h,new float[]{.4f,.5f,.3f},null),w,h,0,new float[]{64,64,64,64},4064,gains);tq.trackSaturation=true;at(tq,10,10);t(tq.lastFrac<.9f);
   // A bright but unclipped red (green 50 %, red 45 % raw) is not touched.
   float[] v2={.45f,.5f,.2f};
   BayerRows r1=new BayerRows(raw(0,w,h,v2,null),w,h,0,new float[]{64,64,64,64},4064,gains),r2=new BayerRows(raw(0,w,h,v2,null),w,h,0,new float[]{64,64,64,64},4064,gains);r2.clipHighlights=true;

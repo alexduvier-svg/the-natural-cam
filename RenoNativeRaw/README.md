@@ -88,3 +88,28 @@ Pacote `br.com.duvier.renonativeraw.natural110`, versionCode 11. **Muda só o NA
 - **Prova antes do aparelho:**
   - `DevelopTest` (1056 verificações): campo plano com vinheta corrigido nas quatro CFA; canal vermelho do mapa usado no vermelho; branco estourado magenta na 0.1.9 e neutro na 0.1.10; vermelho claro não estourado intacto; curva monotônica com 0→0 e 1→1. Os 1444 testes antigos do Bayer passam sem mudança: com tudo desligado, o resultado é o da 0.1.9.
   - No PC, o mesmo `BayerRows`, rodando sobre o MAX.dng real de 01/12 09:46 (mapa do GainMap do DNG, matriz estimada da ForwardMatrix): cantos de 0,91 para cerca de 1,1 do centro e parede de 142 para 171 no sRGB (o JPEG da OPPO dá 174).
+
+## 0.1.11 — JPEG com nitidez e limpeza opcionais; RAW intacto; fila que não congela
+Pacote `br.com.duvier.renonativeraw.natural111`, versionCode 12. **Decisão do Duvier (01/12/2026):** o MAX.dng (24 MB) sai com o máximo de qualidade e sem nitidez nem limpeza de ruído; o JPEG NATURAL tem nitidez e limpeza opcionais.
+- **Ajustes → "Nitidez: sim/não"** (padrão sim) e **"Ruído: leve / forte / sem limpeza"** (padrão leve). Valem só para o NATURAL. A captura, a fusão, o MAX.dng e o ORIGINAL não mudam.
+- **Limpeza (`Finish`):** bilateral 5×5 sobre a luminância, com faixa de 2× (leve, mistura 65 %) ou 3× (forte) o ruído medido na própria imagem (20 % dos blocos 8×8 mais planos). As bordas ficam: degrau de 120 níveis com ruído 3 mantém 100 % do contraste. A cor de cada pixel é preservada: a mudança de luminância é somada igual em R, G e B.
+- **Nitidez (`Finish`):** máscara de nitidez com desfoque binomial 5×5 (cerca de 1 px), intensidade 2,5 e limiar igual ao ruído que sobra depois da limpeza. A sobra na borda fica limitada a 10 % da variação local 3×3, sem halo visível.
+- **Calibrado no NATURAL real** de 01/12 10:14:40 (detalhe no rótulo / ruído na parede):
+
+  | Versão | Detalhe | Ruído |
+  |---|---|---|
+  | 0.1.10 | 4,6 | 0,89 |
+  | + leve com nitidez | 6,3 | 0,87 |
+  | + forte com nitidez | 6,3 | 0,65 |
+  | JPEG da OPPO | 8,9 | 1,34 |
+
+  O app chega mais perto do detalhe da OPPO com metade do ruído.
+- **Fila que não congela:** `ProcessingService` em primeiro plano (`mediaProcessing`, ou `dataSync` antes do Android 15), com a notificação "Processando Max RAW…" enquanto houver Max na fila. Motivo: uma fusão levou 449 s de relógio com 53 s de CPU, porque o Android congelou o app fora da tela. O app pede uma vez a permissão de notificação; sem ela o serviço funciona do mesmo jeito.
+- **Comparar** (só no Precisão): grava `_NAT_A_0.1.9`, `_NAT_B_sem_acabamento` (revelação 0.1.10) e o `_NATURAL` escolhido. A tela avisa que o Clássico não revela NATURAL, e a ficha registra `comparar_ignorado`.
+- **Ficha:**
+  - `jpeg_nitidez`, `jpeg_limpeza`, `max_dng=sem_nitidez_sem_limpeza` e `servico_primeiro_plano`.
+  - No `develop=`: `ruido_sigma`, a limpeza, a nitidez, `satur_px` e `magenta_satur_px`. O magenta agora é contado só onde algum canal passou de 97 % da saturação, e não mais no ruído de paredes claras.
+- **Testes:**
+  - Novo `FinishTest` (desligado = idêntico bit a bit, estimativa de ruído, limpeza, bordas, nitidez sem halo, cor preservada).
+  - `DevelopTest` com o medidor de saturação.
+  - Os 10 conjuntos passam.

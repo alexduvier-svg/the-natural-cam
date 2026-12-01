@@ -37,7 +37,7 @@ final class RawDevelopFull {
                 log.append(String.format(Locale.US,"sombra=mapa_%dx%d_ganho_%.2f-%.2f;",cols,rows,lo,hi));
             }
         }
-        src.clipHighlights=o.clip;
+        src.clipHighlights=o.clip;src.trackSaturation=true;
         Rect active=chars.get(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE);
         if(active==null||active.left<0||active.top<0||active.right>w||active.bottom>h||active.width()<4||active.height()<4)active=new Rect(0,0,w,h);
         int cw=Math.max(1,Math.round(active.width()/Math.max(1,zoom))),ch=Math.max(1,Math.round(active.height()/Math.max(1,zoom)));
@@ -47,7 +47,7 @@ final class RawDevelopFull {
         int[] lut=new int[16385];for(int i=0;i<lut.length;i++)lut[i]=RawDevelop.code(i/16384f);
         Bitmap bitmap=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);
         // Diagnostics (no effect on pixels): bright magenta pixels, corner vs center brightness.
-        long magenta=0;double centerSum=0,cornerSum=0;long centerN=0,cornerN=0;
+        long magenta=0,saturated=0;double centerSum=0,cornerSum=0;long centerN=0,cornerN=0;
         int bx=Math.max(1,cw/20),by=Math.max(1,ch/20);
         try{
             int[] line=new int[cw];
@@ -63,7 +63,7 @@ final class RawDevelopFull {
                     r=(l+(r-l)*sat)*gain;g=(l+(g-l)*sat)*gain;b=(l+(b-l)*sat)*gain;
                     int R=encode(r,lut),G=encode(g,lut),B=encode(b,lut);
                     line[xx]=0xff000000|(R<<16)|(G<<8)|B;
-                    if(Math.max(R,Math.max(G,B))>200&&Math.min(R,B)-G>20)magenta++;
+                    if(src.lastFrac>=.97f){saturated++;if(Math.min(R,B)-G>10)magenta++;}
                     if(Math.abs(xx-cw/2)<bx&&Math.abs(yy-ch/2)<by){centerSum+=G;centerN++;}
                     else if(xx<bx&&yy<by){cornerSum+=G;cornerN++;}
                 }
@@ -71,11 +71,19 @@ final class RawDevelopFull {
                 if(yy+1<ch){float[] tmp=prev;prev=mid;mid=next;next=tmp;src.greenRow(BayerRows.reflect(y+2,h),next);}
             }
             log.append("realce=").append(o.clip?"neutro":"0.1.9").append(";curva=").append(o.curve?"a"+BayerRows.CURVE_A:"0.1.9")
-               .append(";magenta_px=").append(magenta)
+               .append(";satur_px=").append(saturated).append(";magenta_satur_px=").append(magenta)
                .append(String.format(Locale.US,";G_centro=%.1f;G_canto=%.1f",centerN==0?0:centerSum/centerN,cornerN==0?0:cornerSum/cornerN));
             o.log=log.toString();
             // Only the JPEG is filtered; the original fused RAW buffer is untouched.
             ChromaClean.apply(bitmap);
+            if(o.nr!=Finish.NR_OFF||o.sharpen){
+                // 0.1.11: JPEG finishing (noise cleaning, sharpening) chosen in Ajustes.
+                final Bitmap base=bitmap;final Bitmap fin=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);
+                final int fw=cw;
+                try{o.log+=";"+Finish.apply((y,r)->base.getPixels(r,0,fw,0,y,fw,1),(y,r)->fin.setPixels(r,0,fw,0,y,fw,1),cw,ch,o.nr,o.sharpen);}
+                catch(RuntimeException|OutOfMemoryError ex){fin.recycle();throw ex;}
+                base.recycle();bitmap=fin;
+            }else o.log+=";limpeza=desligada;nitidez=nao";
             Matrix rot=new Matrix();rot.postRotate(rotation);
             Bitmap out=Bitmap.createBitmap(bitmap,0,0,cw,ch,rot,true);
             if(out!=bitmap)bitmap.recycle();return out;

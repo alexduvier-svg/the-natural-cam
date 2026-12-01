@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.10-teste";
+    static final String VERSION = "0.1.11-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -42,8 +42,9 @@ public class MainActivity extends Activity {
     private long lastUiUpdate;
     private float lastFocus = Float.NaN;
     private int captureOrientation;
-    private Button engineButton, renderButton, settingsButton, compareButton;
-    private boolean compareDevelop;
+    private Button engineButton, renderButton, settingsButton, compareButton, sharpenButton, noiseButton;
+    private boolean compareDevelop, sharpenOn;
+    private int noiseLevel;
     // 0.1.8 layout: direct choice chips, collapsible settings, queue badge over the preview.
     private final TextView[] zoomChips=new TextView[3], burstChips=new TextView[4];
     private TextView queueBadge;
@@ -60,7 +61,7 @@ public class MainActivity extends Activity {
     private static volatile java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     private boolean gateHeld;
     static final class Job{
-        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
+        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare,sharpen;int nr;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
         CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
     }
     private static synchronized Handler processor(){
@@ -128,7 +129,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("reno",MODE_PRIVATE);
         burstIndex=Math.max(0,Math.min(burstOptions.length-1,prefs.getInt("burst",0)));
         zoomIndex=Math.max(0,Math.min(ratios.length-1,prefs.getInt("zoom",0)));ratio=ratios[zoomIndex];
-        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);
+        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);sharpenOn=prefs.getBoolean("sharpen",true);noiseLevel=prefs.getInt("noise",Finish.NR_LIGHT);
         if(GATE.inUse()==0)cleanOrphans();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff000000);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(10)+bars.left,dp(4)+bars.top,dp(10)+bars.right,dp(8)+bars.bottom);return insets;});
@@ -166,10 +167,14 @@ public class MainActivity extends Activity {
         wbButton=button(r2,"WB Auto",()->post(this::toggleWb));
         settingsPanel.addView(r2);
         LinearLayout r3=new LinearLayout(this);
-        engineButton=button(r3,precision?"Precisão":"Clássico",()->post(()->{if(busy||waitingAf)return;precision=!precision;prefs.edit().putBoolean("precision",precision).apply();runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));
+        engineButton=button(r3,precision?"Precisão":"Clássico",()->post(()->{if(busy||waitingAf)return;precision=!precision;prefs.edit().putBoolean("precision",precision).apply();runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2 (sem NATURAL; Comparar não se aplica).");}));
         renderButton=button(r3,fullRender?"12 MP":"3 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;prefs.edit().putBoolean("full",fullRender).apply();runOnUiThread(()->renderButton.setText(fullRender?"12 MP":"3 MP"));}));
-        compareButton=button(r3,compareDevelop?"Comparar: sim":"Comparar: não",()->post(()->{compareDevelop=!compareDevelop;prefs.edit().putBoolean("compare",compareDevelop).apply();runOnUiThread(()->compareButton.setText(compareDevelop?"Comparar: sim":"Comparar: não"));message(compareDevelop?"Comparar: cada Max grava também as revelações A (0.1.9), B (+sombra) e C (+realce).":"Comparar desligado: só o NATURAL novo.");}));
+        compareButton=button(r3,compareDevelop?"Comparar: sim":"Comparar: não",()->post(()->{compareDevelop=!compareDevelop;prefs.edit().putBoolean("compare",compareDevelop).apply();runOnUiThread(()->compareButton.setText(compareDevelop?"Comparar: sim":"Comparar: não"));message(compareDevelop?(precision?"Comparar: cada Max em Precisão grava também A (revelação 0.1.9) e B (0.1.10 sem acabamento).":"Comparar só funciona em Precisão: o Clássico não revela NATURAL."):"Comparar desligado: só o NATURAL.");}));
         settingsPanel.addView(r3);
+        LinearLayout r4=new LinearLayout(this);
+        sharpenButton=button(r4,sharpenLabel(),()->post(()->{sharpenOn=!sharpenOn;prefs.edit().putBoolean("sharpen",sharpenOn).apply();runOnUiThread(()->sharpenButton.setText(sharpenLabel()));message("JPEG NATURAL "+(sharpenOn?"com":"sem")+" nitidez. O MAX.dng (24 MB) nunca recebe nitidez nem limpeza.");}));
+        noiseButton=button(r4,noiseLabel(),()->post(()->{noiseLevel=noiseLevel==Finish.NR_LIGHT?Finish.NR_STRONG:noiseLevel==Finish.NR_STRONG?Finish.NR_OFF:Finish.NR_LIGHT;prefs.edit().putInt("noise",noiseLevel).apply();runOnUiThread(()->noiseButton.setText(noiseLabel()));message("Limpeza de ruído do JPEG: "+noiseLabel().replace("Ruído: ","")+". O MAX.dng fica intacto.");}));
+        settingsPanel.addView(r4);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
         focusValue=label("0,888 D",12);focusValue.setGravity(Gravity.CENTER);
@@ -252,6 +257,8 @@ public class MainActivity extends Activity {
         preview.set(CaptureRequest.CONTROL_AF_REGIONS,afRegions());
         if(manualMode)startContrast();else startFocus(false);
     }
+    private String sharpenLabel(){return sharpenOn?"Nitidez: sim":"Nitidez: não";}
+    private String noiseLabel(){return noiseLevel==Finish.NR_STRONG?"Ruído: forte":noiseLevel==Finish.NR_LIGHT?"Ruído: leve":"Ruído: sem limpeza";}
     private void toggleSettings(){boolean open=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(open?View.VISIBLE:View.GONE);settingsButton.setText(open?"Fechar":"Ajustes");}
     private void shutterState(boolean capturing){runOnUiThread(()->{if(shot!=null){shot.setAlpha(capturing?.35f:1f);}});}
     private void updateBadge(){int n=GATE.inUse()-(gateHeld?1:0);if(queueBadge==null)return;queueBadge.setVisibility(n>0?View.VISIBLE:View.GONE);queueBadge.setText(n==1?"Processando 1":"Processando "+n);}
@@ -261,12 +268,18 @@ public class MainActivity extends Activity {
     /** Burst folders left by a process that died mid-queue; only called when no job is alive. */
     private void cleanOrphans(){File[] dirs=getCacheDir().listFiles();if(dirs==null)return;for(File d:dirs)if(d.isDirectory()&&d.getName().startsWith("burst_")){File[] l=d.listFiles();if(l!=null)for(File f:l)f.delete();d.delete();}}
     private void button(Button b){b.setAllCaps(false);b.setTextColor(0xffeeeeee);b.setBackground(round(0x26ffffff,dp(12)));}
+    private void askNotificationsOnce(){
+        if(Build.VERSION.SDK_INT<33||prefs.getBoolean("askedNotif",false))return;
+        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED)return;
+        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)return;
+        prefs.edit().putBoolean("askedNotif",true).apply();requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},11);
+    }
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(0xffeeeeee);return t;}
     private Button button(LinearLayout r,String s,Runnable a){Button b=new Button(this);b.setText(s);button(b);b.setMinHeight(dp(48));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(b,p);b.setOnClickListener(v->a.run());return b;}
     private void message(String s){runOnUiThread(()->status.setText(s));}
     private void post(Runnable r){Handler q=h;if(q!=null)q.post(r);}
-    @Override protected void onResume(){super.onResume();current=new java.lang.ref.WeakReference<>(this);updateBadge();if(orientationListener!=null)orientationListener.enable();thread=new HandlerThread("reno-camera");thread.start();h=new Handler(thread.getLooper());if(view.isAvailable())requestOpen();}
+    @Override protected void onResume(){super.onResume();current=new java.lang.ref.WeakReference<>(this);updateBadge();askNotificationsOnce();if(orientationListener!=null)orientationListener.enable();thread=new HandlerThread("reno-camera");thread.start();h=new Handler(thread.getLooper());if(view.isAvailable())requestOpen();}
     @Override protected void onPause(){
         if(current.get()==this)current=new java.lang.ref.WeakReference<>(null);
         if(orientationListener!=null)orientationListener.disable();
@@ -278,7 +291,7 @@ public class MainActivity extends Activity {
         if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},10);return;}
         post(this::openCamera);
     }
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==10&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)requestOpen();else message("Permissão de câmera necessária.");}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==11)return;if(r==10&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)requestOpen();else message("Permissão de câmera necessária.");}
     private static Size biggest(Size[] sizes){if(sizes==null||sizes.length==0)return null;return Collections.max(Arrays.asList(sizes),Comparator.comparingLong(s->(long)s.getWidth()*s.getHeight()));}
     private static Size previewSize(Size[] sizes){
         if(sizes==null||sizes.length==0)return null;
@@ -822,13 +835,14 @@ public class MainActivity extends Activity {
             stopWriter();pool.clear();pool=null;
             Job j=new Job();int n=burstGoal;
             j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
-            j.compare=compareDevelop;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
+            j.compare=compareDevelop;j.nr=noiseLevel;j.sharpen=sharpenOn;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
             j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
             for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
             j.captureReport=captureReport(j);
             j.dir=burstDir;burstDir=null; // the job owns the files from here on
             gateHeld=false;j.queueAtHandoff=GATE.inUse();j.handoffNs=SystemClock.elapsedRealtimeNanos();
             final Context app=getApplicationContext();
+            ProcessingService.start(app);
             processor().post(()->processJob(app,j));
             busy=false;locked=false;cleanBurst();resumeAf();shutterState(false);refreshBadge();
             message("Max "+n+" capturado em "+BurstTiming.ms(burstLastResultNs-burstStartNs)+" ms · processando em segundo plano. Pode fotografar.");
@@ -931,7 +945,7 @@ public class MainActivity extends Activity {
             String renderStatus="não solicitado";long develop0=SystemClock.elapsedRealtimeNanos();StringBuilder developLog=new StringBuilder();
             if(j.precision&&raw.used>1){
                 // 0.1.10: complete development by default; "Comparar" also writes A (0.1.9), B (+shading), C (+highlights).
-                List<DevelopOptions> plan=j.fullRender?DevelopOptions.plan(j.compare):Collections.singletonList(new DevelopOptions("3MP_0.1.9","_NATURAL",false,false,false));
+                List<DevelopOptions> plan=j.fullRender?DevelopOptions.plan(j.compare,j.nr,j.sharpen):Collections.singletonList(new DevelopOptions("3MP_0.1.9","_NATURAL",false,false,false));
                 for(DevelopOptions o:plan){
                     Uri natural=null;
                     android.graphics.Bitmap rendered=null;long t0=SystemClock.elapsedRealtimeNanos();
@@ -954,7 +968,7 @@ public class MainActivity extends Activity {
                     }
                     finally{heap=Math.max(heap,heapNow());if(rendered!=null)rendered.recycle();}
                 }
-            }
+            }else if(!j.precision&&j.compare)developLog.append("comparar_ignorado=classico_nao_revela_NATURAL");
             long developNs=SystemClock.elapsedRealtimeNanos()-develop0;
             raw.bytes=null;
             BurstFusion.JpegResult jpeg=new BurstFusion.JpegResult();jpeg.used=1;
@@ -974,7 +988,7 @@ public class MainActivity extends Activity {
                 +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-j.startNs)
                 +"\nprocess_heap_peak_mb="+(heap>>20)+"\nprocess_priority=default\nprocess_cpu_ms="+BurstTiming.ms(Debug.threadCpuTimeNanos()-cpu0)
                 +"\nthermal_status_start="+thermal0+"\nthermal_status_end="+(pm==null?-1:pm.getCurrentThermalStatus())+"\n"
-                +"develop_version=0.1.10\ndevelop_compare="+j.compare+"\ndevelop="+developLog+"\n"
+                +"develop_version=0.1.11\ndevelop_compare="+j.compare+"\njpeg_nitidez="+j.sharpen+"\njpeg_limpeza="+j.nr+"\nmax_dng=sem_nitidez_sem_limpeza\nservico_primeiro_plano=sim\ndevelop="+developLog+"\n"
                 +resultInfo(ref.result)+j.caps;
             try(OutputStream out=requireStream(cr,meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(u,v,null,null);}
@@ -983,6 +997,7 @@ public class MainActivity extends Activity {
         finally{
             File[] list=j.dir.listFiles();if(list!=null)for(File f:list)f.delete();j.dir.delete();
             GATE.release();badge();
+            if(GATE.inUse()==0)ProcessingService.stop(app);
         }
     }
     private void cleanBurst(){

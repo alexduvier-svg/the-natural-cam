@@ -10,6 +10,8 @@ final class BayerRows {
     float[][] shade;int sw,sh;
     // 0.1.10 (D2): pixels near sensor saturation are neutralized instead of turning magenta after WB.
     boolean clipHighlights;
+    // 0.1.11: when true, rgb() stores in lastFrac the highest channel/saturation ratio (before clipping).
+    boolean trackSaturation;float lastFrac;
     final int[] posOfColor=new int[3];
     BayerRows(byte[] data,int w,int h,int pattern,float[] black,int white,float[] gains){
         if(w<4||h<4||(long)w*h*2!=data.length||pattern<0||pattern>3)throw new IllegalArgumentException("RAW shape/CFA");
@@ -61,6 +63,7 @@ final class BayerRows {
             }
             out[channel]=Math.max(0,g+delta);
         }
+        if(trackSaturation)lastFrac=frac(x,y,out);
         if(clipHighlights)clip(x,y,out);
     }
     /** Saturation level of each color at (x,y): WB gain times lens shading gain (raw white = 1). */
@@ -73,6 +76,7 @@ final class BayerRows {
      * saturation level. A clipped highlight becomes neutral white instead of magenta; colors below 90 %
      * of saturation are untouched. No color is created.
      */
+    float frac(int x,int y,float[] out){return Math.max(out[0]/saturation(0,x,y),Math.max(out[1]/saturation(1,x,y),out[2]/saturation(2,x,y)));}
     void clip(int x,int y,float[] out){
         float lr=saturation(0,x,y),lg=saturation(1,x,y),lb=saturation(2,x,y);
         float frac=Math.max(out[0]/lr,Math.max(out[1]/lg,out[2]/lb));

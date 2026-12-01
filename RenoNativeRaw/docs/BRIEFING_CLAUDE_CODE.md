@@ -158,3 +158,17 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
 - **Comparar não rodou:** só estava ligado na Max em Clássico, e o Clássico não gera NATURAL. Na tela, deixar claro que Comparar só vale no Precisão.
 - **Lentidão explicada:** `101440_338` levou `t_fuse_ms`=449 218 com `process_cpu_ms`=53 498 e temperatura 0. A thread ficou parada cerca de 88 % do tempo, compatível com o congelamento de apps em segundo plano do Android quando o Duvier sai para a galeria. A Max seguinte esperou 449 s na fila. Correção: serviço em primeiro plano (notificação "Processando") enquanto houver Max na fila.
 - **Próximos:** serviço em primeiro plano; `magenta_px` só em áreas saturadas; aviso de Comparar só no Precisão. Nitidez do NATURAL é decisão do Duvier (a regra atual proíbe nitidez artificial).
+
+## 17. 0.1.11 (01/12/2026)
+- Decisão do Duvier: o JPEG NATURAL tem nitidez e limpeza de ruído opcionais (ligadas por padrão); o MAX.dng sai sem nenhuma das duas. Regra 3 do CLAUDE.md atualizada.
+- Feito (compilação, testes sintéticos e calibração no PC com o NATURAL real):
+  - Acabamento do JPEG.
+  - Serviço em primeiro plano para a fila.
+  - Contador de magenta só em áreas saturadas.
+  - Aviso de que o Comparar vale só no Precisão.
+- A conferir no aparelho:
+  - `t_fuse_ms` perto de `process_cpu_ms` mesmo saindo do app (fim do congelamento).
+  - Notificação "Processando" aparece e some.
+  - Visual do NATURAL com "Ruído: leve" e com "forte".
+  - `magenta_satur_px` baixo em cena com reflexo.
+- **RAW com o máximo de qualidade:** a próxima alavanca é o alinhamento por blocos (M3), para aceitar mais pixels quando há movimento local. Mais quadros (24) só depois de medir memória e tempo.
