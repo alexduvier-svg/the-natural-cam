@@ -71,6 +71,10 @@ public class DevelopTest {
   float mid=.18f*BayerRows.curveGain(.18f);t(mid>.18f*1.3f&&mid<.18f*1.6f); // about +0.4 to +0.6 EV in midtones
   t(BayerRows.curveGain(.9f)<BayerRows.curveGain(.1f)); // highlights compressed relative to shadows
   near(BayerRows.toneGain(.5f),1.10f/1.05f,1e-6f); // 0.1.9 curve unchanged
+  // 0.1.12 Cor OPPO: black point to 0, white stays white, monotonic, shadows darker, midtones close.
+  near(BayerRows.vivid(0),0,0);near(BayerRows.vivid(.05f),0,1e-6f);near(BayerRows.vivid(1),1,1e-6f);
+  float pv=-1;for(int i=0;i<=255;i++){float v=BayerRows.vivid(i/255f);t(v>=pv);pv=v;}
+  t(BayerRows.vivid(.2f)<.2f);t(Math.abs(BayerRows.vivid(.5f)-.5f)<.05f);
  }
  static void near(float a,float b,float tol){if(!Float.isFinite(a)||Math.abs(a-b)>tol)throw new AssertionError(a+" != "+b+" (check "+(checks+1)+")");checks++;}
  static void t(boolean b){if(!b)throw new AssertionError("check "+(checks+1));checks++;}

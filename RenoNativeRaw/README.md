@@ -113,3 +113,16 @@ Pacote `br.com.duvier.renonativeraw.natural111`, versionCode 12. **Decisão do D
   - Novo `FinishTest` (desligado = idêntico bit a bit, estimativa de ruído, limpeza, bordas, nitidez sem halo, cor preservada).
   - `DevelopTest` com o medidor de saturação.
   - Os 10 conjuntos passam.
+
+## 0.1.12 — DNG tratado em 16 bits, DNG na galeria, Cor OPPO, nitidez forte, APK sem depuração
+Pacote `br.com.duvier.renonativeraw.natural112`, versionCode 13. Pedido do Duvier: "todos os arquivos estão ruins: sem nitidez, muito ruído, sem cores; não achei o DNG"; "o DNG deve vir tratado, como o JPEG, mas com espaço para o Lightroom".
+- **DNG na galeria:** ORIGINAL.dng, MAX.dng e o DNG da Foto 1× vão para `DCIM/RenoNativeRaw` (antes ficavam em `Download/`, que a galeria não mostra).
+- **MAX.dng próprio em 16 bits (`DngWriter`):** a fusão grava o valor ×64 (preto 4096, branco 65472) em vez de arredondar a média de 16 quadros para os 10 bits do sensor. O arquivo tem o mesmo conjunto de etiquetas do `DngCreator` (conferido uma a uma contra um MAX.dng real): matrizes de cor e de avanço, calibração, ponto neutro, mapa de sombreamento (4 GainMaps 17×17 em OpcodeList2), perfil de ruído dividido pelas amostras da fusão, EXIF, recorte e área ativa. Regravando o MAX.dng real de 01/12 09:46 no formato novo, a revelação ficou idêntica (diferença 0,0). Tamanho de cerca de 24 MB. O ORIGINAL.dng continua sendo o do Android, de um quadro só.
+- **Limpeza leve no RAW (`BayerDenoise`, opção "DNG: limpeza leve / sem limpeza", padrão leve):** bilateral 5×5 em cada cor do mosaico separadamente, com faixa de 1,2 σ do modelo de ruído do sensor (σ² = S·x + O, dividido pelas amostras da fusão) e mistura de 50 %. No MAX.dng real: ruído na parede de 0,85 % para 0,65 %, detalhe do rótulo igual (21,98 → 21,97). Sem nitidez, cor ou curva no DNG: isso fica para o Lightroom.
+- **JPEG:**
+  - **"Cor: OPPO / natural"** (padrão OPPO): croma ×1,10 em luz linear, ponto de preto 0,05 e contraste suave 0,25, calibrados no JPEG da OPPO de 01/12 10:40 (saturação 0,209 contra 0,203; madeira 0,566 contra 0,551; média 100,7 contra 101,9).
+  - **"Nitidez: sim / forte / não"**: a forte tem intensidade 4,0 e sobra de 20 % na borda.
+- **APK sem depuração:** tipo `release`, sem `debuggable`, assinado com a chave de desenvolvimento como antes. Na 0.1.11 (depuração) a revelação com acabamento levou 208 s no celular contra 3 s no PC; espera-se forte redução (a medir na ficha).
+- **Ajustes reorganizados em linhas de dois** (o "Comparar" tem linha própria e não fica mais cortado).
+- **Ficha:** `max_dng=proprio_16bit;preto;branco;dng_limpeza;...`, `jpeg_cor` e `dng_pasta`.
+- **Testes:** novos `DngWriterTest` (158 verificações, relendo com leitor TIFF independente) e `BayerDenoiseTest` (20); `FinishTest` com nitidez forte; `DevelopTest` com a curva da Cor OPPO. Os 12 conjuntos passam.

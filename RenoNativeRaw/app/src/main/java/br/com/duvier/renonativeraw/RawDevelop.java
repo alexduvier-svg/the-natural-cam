@@ -10,7 +10,8 @@ final class RawDevelop {
     static int sample(byte[] b,int p){return (b[p*2]&255)|((b[p*2+1]&255)<<8);}
     static float clip(float x){return Math.max(0,Math.min(1,x));}
     static int code(float v){v=clip(v);return Math.round(255*(v<=.0031308f?12.92f*v:(float)(1.055*Math.pow(v,1/2.4)-.055)));}
-    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom)throws IOException{
+    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom)throws IOException{return render(raw,f,chars,rotation,zoom,1);}
+    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom,int scale)throws IOException{
         Integer cfa=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
         ColorSpaceTransform transform=f.result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM);
         RggbChannelVector gains=f.result.get(CaptureResult.COLOR_CORRECTION_GAINS);
@@ -19,6 +20,7 @@ final class RawDevelop {
         if(black==null||black.length!=4){black=new float[4];BlackLevelPattern p=chars.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN);if(p==null)throw new IOException("Black level ausente.");for(int y=0;y<2;y++)for(int x=0;x<2;x++)black[y*2+x]=p.getOffsetForIndex(x,y);}
         Integer white=f.result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL);if(white==null)white=chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL);
         if(white==null||white<=0)throw new IOException("White level ausente.");
+        for(int i=0;i<4;i++)black[i]*=scale;white=white*scale;
         int[] color;
         switch(cfa){case 0:color=new int[]{0,1,1,2};break;case 1:color=new int[]{1,0,2,1};break;case 2:color=new int[]{1,2,0,1};break;default:color=new int[]{2,1,1,0};}
         float[] gain={gains.getRed(),gains.getGreenEven(),gains.getGreenOdd(),gains.getBlue()};

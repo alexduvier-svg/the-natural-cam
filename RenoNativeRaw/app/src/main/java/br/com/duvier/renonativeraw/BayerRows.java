@@ -112,4 +112,7 @@ final class BayerRows {
      */
     static final float CURVE_A=1.6f;
     static float curveGain(float l){return CURVE_A/(1+(CURVE_A-1)*Math.max(0,l));}
+    /** 0.1.12 "Cor OPPO": chroma gain in linear light, then black point and smoothstep contrast in sRGB. */
+    static final float VIVID_CHROMA=1.10f,VIVID_BLACK=.05f,VIVID_CONTRAST=.25f;
+    static float vivid(float v){v=Math.max(0,Math.min(1,(v-VIVID_BLACK)/(1-VIVID_BLACK)));return (1-VIVID_CONTRAST)*v+VIVID_CONTRAST*v*v*(3-2*v);}
 }

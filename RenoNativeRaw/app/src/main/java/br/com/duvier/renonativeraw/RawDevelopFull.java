@@ -12,7 +12,9 @@ final class RawDevelopFull {
     static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom)throws IOException{
         return render(raw,f,chars,rotation,zoom,new DevelopOptions("0.1.9","",false,false,false));
     }
-    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom,DevelopOptions o)throws IOException{
+    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom,DevelopOptions o)throws IOException{return render(raw,f,chars,rotation,zoom,o,1);}
+    /** scale: 1 for sensor-scale RAW, BurstFusion.SCALE16 for the 16-bit fused RAW (0.1.12). */
+    static Bitmap render(byte[] raw,BurstFusion.Frame f,CameraCharacteristics chars,int rotation,float zoom,DevelopOptions o,int scale)throws IOException{
         Integer cfa=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
         ColorSpaceTransform transform=f.result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM);
         RggbChannelVector gains=f.result.get(CaptureResult.COLOR_CORRECTION_GAINS);
@@ -21,6 +23,7 @@ final class RawDevelopFull {
         if(black==null||black.length!=4){black=new float[4];BlackLevelPattern p=chars.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN);if(p==null)throw new IOException("Black level ausente.");for(int y=0;y<2;y++)for(int x=0;x<2;x++)black[y*2+x]=p.getOffsetForIndex(x,y);}
         Integer white=f.result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL);if(white==null)white=chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL);
         if(white==null||white<=0)throw new IOException("White level ausente.");
+        for(int i=0;i<4;i++)black[i]*=scale;white=white*scale;
         float[] wb={gains.getRed(),gains.getGreenEven(),gains.getGreenOdd(),gains.getBlue()};
         float[] m=new float[9];for(int y=0;y<3;y++)for(int x=0;x<3;x++){m[y*3+x]=transform.getElement(x,y).floatValue();if(!Float.isFinite(m[y*3+x]))throw new IOException("Matriz de cor inválida.");}
         int w=f.width,h=f.height;
@@ -44,7 +47,7 @@ final class RawDevelopFull {
         int left=active.left+(active.width()-cw)/2,top=active.top+(active.height()-ch)/2;
         float[] prev=new float[w],mid=new float[w],next=new float[w],rgb=new float[3];
         src.greenRow(BayerRows.reflect(top-1,h),prev);src.greenRow(top,mid);src.greenRow(BayerRows.reflect(top+1,h),next);
-        int[] lut=new int[16385];for(int i=0;i<lut.length;i++)lut[i]=RawDevelop.code(i/16384f);
+        int[] lut=new int[16385];for(int i=0;i<lut.length;i++){int c=RawDevelop.code(i/16384f);lut[i]=o.vivid?Math.round(255*BayerRows.vivid(c/255f)):c;}
         Bitmap bitmap=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);
         // Diagnostics (no effect on pixels): bright magenta pixels, corner vs center brightness.
         long magenta=0,saturated=0;double centerSum=0,cornerSum=0;long centerN=0,cornerN=0;
@@ -59,7 +62,7 @@ final class RawDevelopFull {
                     float g=m[3]*rgb[0]+m[4]*rgb[1]+m[5]*rgb[2];
                     float b=m[6]*rgb[0]+m[7]*rgb[1]+m[8]*rgb[2];
                     float l=Math.max(0,.2126f*r+.7152f*g+.0722f*b);
-                    float sat=BayerRows.chromaStrength(l),gain=o.curve?BayerRows.curveGain(l):BayerRows.toneGain(l);
+                    float sat=BayerRows.chromaStrength(l)*(o.vivid?BayerRows.VIVID_CHROMA:1f),gain=o.curve?BayerRows.curveGain(l):BayerRows.toneGain(l);
                     r=(l+(r-l)*sat)*gain;g=(l+(g-l)*sat)*gain;b=(l+(b-l)*sat)*gain;
                     int R=encode(r,lut),G=encode(g,lut),B=encode(b,lut);
                     line[xx]=0xff000000|(R<<16)|(G<<8)|B;
@@ -70,13 +73,13 @@ final class RawDevelopFull {
                 bitmap.setPixels(line,0,cw,0,yy,cw,1);
                 if(yy+1<ch){float[] tmp=prev;prev=mid;mid=next;next=tmp;src.greenRow(BayerRows.reflect(y+2,h),next);}
             }
-            log.append("realce=").append(o.clip?"neutro":"0.1.9").append(";curva=").append(o.curve?"a"+BayerRows.CURVE_A:"0.1.9")
+            log.append("realce=").append(o.clip?"neutro":"0.1.9").append(";curva=").append(o.curve?"a"+BayerRows.CURVE_A:"0.1.9").append(";cor=").append(o.vivid?"oppo":"natural")
                .append(";satur_px=").append(saturated).append(";magenta_satur_px=").append(magenta)
                .append(String.format(Locale.US,";G_centro=%.1f;G_canto=%.1f",centerN==0?0:centerSum/centerN,cornerN==0?0:cornerSum/cornerN));
             o.log=log.toString();
             // Only the JPEG is filtered; the original fused RAW buffer is untouched.
             ChromaClean.apply(bitmap);
-            if(o.nr!=Finish.NR_OFF||o.sharpen){
+            if(o.nr!=Finish.NR_OFF||o.sharpen!=Finish.SHARP_OFF){
                 // 0.1.11: JPEG finishing (noise cleaning, sharpening) chosen in Ajustes.
                 final Bitmap base=bitmap;final Bitmap fin=Bitmap.createBitmap(cw,ch,Bitmap.Config.ARGB_8888);
                 final int fw=cw;

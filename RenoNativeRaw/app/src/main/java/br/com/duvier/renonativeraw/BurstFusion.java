@@ -11,11 +11,13 @@ import java.util.*;
 
 /** Experimental, conservative translation-only fusion. No AI, sharpening or invented pixels. */
 final class BurstFusion {
+    /** 0.1.12: fused output is 16-bit (sensor value x 64), keeping the precision of the average for the DNG. */
+    static final int SCALE16=64;
     static final class Frame {
         int index,width,height; File raw,jpeg; TotalCaptureResult result;
         float[] thumb; int tw,th; double sharp;
     }
-    static final class Result { Frame reference; byte[] bytes; int used; Set<Integer> accepted=new HashSet<>(); String log=""; }
+    static final class Result { Frame reference; byte[] bytes; int used; Set<Integer> accepted=new HashSet<>(); String log=""; double meanSamples=1; }
     static final class JpegResult { Bitmap bitmap; int used; String log=""; }
     static final class Shift { int dx,dy; double error, correlation; Shift(int x,int y,double e,double c){dx=x;dy=y;error=e;correlation=c;} }
     static byte[] readBytes(File f)throws IOException{
@@ -107,7 +109,8 @@ final class BurstFusion {
             if(included==0){r.log+=f.index+":rejeitado(local);";continue;}
             r.used++;r.accepted.add(f.index);r.log+=f.index+":"+q.dx+","+q.dy+" accepted_pixels="+included+";";
         }
-        byte[] out=new byte[a.length];for(int p=0;p<n;p++)put(out,p,Math.min(65535,(sum[p]+(count[p]&255)/2)/(count[p]&255)));
+        byte[] out=new byte[a.length];long contributions=0;for(int p=0;p<n;p++){int k=count[p]&255;contributions+=k;put(out,p,Math.min(65535,(sum[p]*SCALE16+k/2)/k));}
+        r.meanSamples=contributions/(double)n;
         r.bytes=out;return r;
     }
 
@@ -175,8 +178,9 @@ final class BurstFusion {
             r.log+=f.index+":"+String.format(java.util.Locale.US,"%.2f,%.2f",dx,dy)+" accepted_pixels="+included+";";
         }
         byte[] out=new byte[a.length];long contributions=0;
-        for(int p=0;p<n;p++){int k=count[p]&255;contributions+=k;put(out,p,Math.min(65535,(sum[p]+k/2)/k));}
-        r.log+="mean_samples="+String.format(java.util.Locale.US,"%.2f",contributions/(double)n)+";";
+        for(int p=0;p<n;p++){int k=count[p]&255;contributions+=k;put(out,p,Math.min(65535,(sum[p]*SCALE16+k/2)/k));}
+        r.meanSamples=contributions/(double)n;
+        r.log+="mean_samples="+String.format(java.util.Locale.US,"%.2f",r.meanSamples)+";";
         r.bytes=out;return r;
     }
     private static double shiftCost(byte[] a,byte[] b,int w,int h,int dx,int dy){

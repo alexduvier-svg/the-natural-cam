@@ -3,11 +3,20 @@ android {
     namespace 'br.com.duvier.renonativeraw'
     compileSdk 36
     defaultConfig {
-        applicationId 'br.com.duvier.renonativeraw.natural111'
+        applicationId 'br.com.duvier.renonativeraw.natural112'
         minSdk 31
         targetSdk 36
-        versionCode 12
-        versionName '0.1.11-teste'
+        versionCode 13
+        versionName '0.1.12-teste'
+    }
+    buildTypes {
+        // 0.1.12: the delivered APK is non-debuggable (much faster fusion and development on the phone).
+        // It is signed with the debug key, like every previous test version; no shrinking, no obfuscation.
+        release {
+            debuggable false
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

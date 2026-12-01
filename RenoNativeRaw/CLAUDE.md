@@ -5,7 +5,7 @@ App Android experimental, separado do Natural Cam, que captura RAW (DNG) pela Ca
 **teleobjetiva ID 4** do OPPO Reno16 Pro (CPH2863): 12,19 mm, f/2.8, RAW_SENSOR 4096×3072
 (saída binada de um sensor de 50 MP; a OPPO declara OIS de 2 eixos nessa lente). Faz fusão
 própria de vários RAW ("Max RAW", motores Clássico e Precisão) e revela um JPEG "NATURAL".
-Pacote atual: `br.com.duvier.renonativeraw.natural111`, versão `0.1.11-teste` (versionCode 12).
+Pacote atual: `br.com.duvier.renonativeraw.natural112`, versão `0.1.12-teste` (versionCode 13).
 Código: `app/src/main/java/br/com/duvier/renonativeraw/` (Java, sem dependências externas).
 
 ## Para quem
@@ -18,10 +18,11 @@ Find X8 Ultra, cor e pele naturais; o app não pode inventar cores nem detalhes.
    toda mudança de imagem precisa de comparação antes/depois na mesma cena.
 2. **A fotografia diurna é a referência.** Nenhuma melhoria noturna pode piorar o dia.
 3. **Nada de dados inventados:** sem IA generativa, sem cores criadas. O DNG ORIGINAL sai
-   intacto; fusão e revelação são arquivos separados. **Decisão do Duvier em 01/12/2026:** o
-   MAX.dng (24 MB) sai com o máximo de qualidade e **sem** nitidez nem limpeza de ruído; o
-   JPEG NATURAL tem nitidez e limpeza de ruído **opcionais** (Ajustes: Nitidez sim/não,
-   Ruído leve/forte/sem limpeza), ligadas por padrão.
+   intacto; fusão e revelação são arquivos separados. **Decisões do Duvier em 01/12/2026:** o
+   MAX.dng sai **tratado, com espaço para o Lightroom**: 16 bits (fusão sem arredondar), limpeza
+   leve de ruído no próprio RAW (opção "DNG"), sombreamento/cor/WB só como metadados; **sem**
+   nitidez, saturação ou curva no DNG. O JPEG NATURAL tem nitidez (sim/forte/não), limpeza de
+   ruído (leve/forte/sem) e "Cor OPPO" opcionais, ligadas por padrão. Os DNG ficam no DCIM.
 4. **Sem troca silenciosa de lente:** se a ID 4 não abrir, avise; não use a principal.
 
 ## Estado e diagnóstico
@@ -31,7 +32,7 @@ código, as hipóteses e o plano 0.2). Ao terminar uma tarefa, acrescente uma se
 no `README.md` e atualize o briefing (o que foi feito, o que falta).
 
 ## Compilar e testar
-`bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug` (a partir da raiz do repositório).
+`bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleRelease` (APK sem depuração, assinado com a chave de desenvolvimento; desde a 0.1.12) (a partir da raiz do repositório).
 Os testes em `RenoNativeRaw/tests/` são verificações aritméticas sintéticas em Java puro:
 compile e rode cada um com `javac`/`java` junto da classe testada. Crie testes sintéticos
 novos para toda função de imagem que mudar (Bayer, fusão, revelação, realces).

@@ -172,3 +172,18 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - Visual do NATURAL com "Ruído: leve" e com "forte".
   - `magenta_satur_px` baixo em cena com reflexo.
 - **RAW com o máximo de qualidade:** a próxima alavanca é o alinhamento por blocos (M3), para aceitar mais pixels quando há movimento local. Mais quadros (24) só depois de medir memória e tempo.
+
+## 18. 0.1.12 (01/12/2026)
+- **Reclamação do Duvier:** arquivos sem nitidez, com muito ruído e sem cor; não achou o DNG. **Decisão:** DNG tratado, mas com espaço para o Lightroom (regra 3 do CLAUDE.md atualizada).
+- **Causas medidas:**
+  - DNG em `Download/`, fora da galeria.
+  - NATURAL com 25 % menos saturação que a OPPO e sombras mais claras (p10 56 contra 34).
+  - APK em modo de depuração (208 s de revelação).
+  - Sensor da tele de 5,24 × 3,93 mm com f/2,8, a ISO 2000+ em interior.
+  - Pela API padrão, só o RAW binado de 12,6 MP.
+- **Achado:** etiquetas da OPPO e da MediaTek na ID 4 anunciam um RAW de 8192×6144 (`com.oplus.custom.support.raw.size`) e `com.mediatek.control.capture.remosaicenable=1`. A API padrão não oferece esse tamanho. Fica para uma versão só de pesquisa.
+- **A conferir no aparelho:**
+  - MAX.dng aparece na galeria e abre no Lightroom.
+  - Etiquetas do MAX.dng novo contra o ORIGINAL.dng (do Android) da mesma captura.
+  - Tempos com APK sem depuração.
+  - Cor OPPO e nitidez forte a 100 %.

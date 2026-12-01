@@ -45,16 +45,20 @@ jobs:
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.DevelopTest
           javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/Finish.java RenoNativeRaw/tests/FinishTest.java
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.FinishTest
-      - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug lintDebug
+          javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/DngWriter.java RenoNativeRaw/tests/DngWriterTest.java
+          java -cp /tmp/reno-tests br.com.duvier.renonativeraw.DngWriterTest
+          javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/BayerDenoise.java RenoNativeRaw/tests/BayerDenoiseTest.java
+          java -cp /tmp/reno-tests br.com.duvier.renonativeraw.BayerDenoiseTest
+      - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleRelease lintRelease
       - name: Verify signed APK
         run: |
-          APK=RenoNativeRaw/app/build/outputs/apk/debug/app-debug.apk
+          APK=RenoNativeRaw/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          cp "$APK" RenoNativeRaw-0.1.11-teste.apk
-          sha256sum RenoNativeRaw-0.1.11-teste.apk > SHA256SUMS.txt
+          cp "$APK" RenoNativeRaw-0.1.12-teste.apk
+          sha256sum RenoNativeRaw-0.1.12-teste.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RenoNativeRaw-0.1.11-teste
+          name: RenoNativeRaw-0.1.12-teste
           path: |
-            RenoNativeRaw-0.1.11-teste.apk
+            RenoNativeRaw-0.1.12-teste.apk
             SHA256SUMS.txt

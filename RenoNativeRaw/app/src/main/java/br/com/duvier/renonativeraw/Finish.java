@@ -45,7 +45,9 @@ final class Finish {
     }
 
     /** Applies the finishing; returns a short log for the ficha. With nr==NR_OFF and !sharpen the output equals the input. */
-    static String apply(Rows src,Sink dst,int w,int h,int nr,boolean sharpen){
+    static final int SHARP_OFF=0,SHARP_NORMAL=1,SHARP_STRONG=2;
+    static String apply(Rows src,Sink dst,int w,int h,int nr,int sharpenLevel){
+        boolean sharpen=sharpenLevel!=SHARP_OFF;
         int[] row=new int[w];
         if(nr==NR_OFF&&!sharpen){for(int y=0;y<h;y++){src.get(y,row);dst.put(y,row);}return "limpeza=desligada;nitidez=nao";}
         float sigma=estimateNoise(src,w,h);
@@ -54,7 +56,7 @@ final class Finish {
         float[] ws=new float[25];for(int dy=-2;dy<=2;dy++)for(int dx=-2;dx<=2;dx++)ws[(dy+2)*5+dx+2]=(float)Math.exp(-(dx*dx+dy*dy)/(2*1.2*1.2));
         float[] wr=new float[1025];for(int i=0;i<wr.length;i++){float d=i/4f;wr[i]=(float)Math.exp(-d*d/(2*rangeSigma*rangeSigma));}
         // Residual noise after cleaning sets the sharpening threshold, so grain is not amplified.
-        float residual=sigma*(nr==NR_STRONG?.35f:nr==NR_LIGHT?.6f:1f),threshold=residual,amount=AMOUNT;
+        float residual=sigma*(nr==NR_STRONG?.35f:nr==NR_LIGHT?.6f:1f),threshold=residual,amount=sharpenLevel==SHARP_STRONG?4.0f:AMOUNT,overshoot=sharpenLevel==SHARP_STRONG?.20f:OVERSHOOT;
         Ring orig=new Ring(src,w,h,10);
         float[][] dn=new float[8][];int[] dnTag={-9,-9,-9,-9,-9,-9,-9,-9};
         float[][] five=new float[5][];
@@ -78,7 +80,7 @@ final class Finish {
                     float hi=Math.max(Math.max(Math.max(a[xl],a[x]),Math.max(a[xr],b[xl])),Math.max(Math.max(b[xr],c[xl]),Math.max(c[x],c[xr])));
                     lo=Math.min(lo,v);hi=Math.max(hi,v);
                     // Allowed overshoot: 10 % of the local 3x3 range, invisible as a halo at 100 %.
-                    float slack=(hi-lo)*OVERSHOOT;
+                    float slack=(hi-lo)*overshoot;
                     v=Math.max(lo-slack,Math.min(hi+slack,v+amount*d));
                 }
                 int delta=Math.round(v-y0[x]),p=rgb[x];
@@ -87,7 +89,7 @@ final class Finish {
             }
             dst.put(s,row);
         }
-        return String.format(Locale.US,"ruido_sigma=%.2f;limpeza=%s;nitidez=%s",sigma,nr==NR_STRONG?"forte":nr==NR_LIGHT?"leve":"desligada",sharpen?"sim":"nao");
+        return String.format(Locale.US,"ruido_sigma=%.2f;limpeza=%s;nitidez=%s",sigma,nr==NR_STRONG?"forte":nr==NR_LIGHT?"leve":"desligada",sharpenLevel==SHARP_STRONG?"forte":sharpen?"sim":"nao");
     }
     static float AMOUNT=2.5f,OVERSHOOT=.10f;
     private static final float[] BIN={1,4,6,4,1};
