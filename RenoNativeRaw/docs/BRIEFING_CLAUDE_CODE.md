@@ -260,3 +260,8 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
 - `IMG20261201133515.jpg`: tele (12,19 mm, 80 mm eq.), 6144×8192, ISO 1600, 1/50 s.
 - Na Colgate é claramente o mais nítido e limpo, à frente do NATURAL do app e do JPEG de 12 MP. Recorte em `docs/lab/cmp_50mp_natural_oppo.jpg` (50 MP, NATURAL, JPEG 12 MP).
 - É a saída com mais detalhe da tele do Reno hoje, só em JPEG e só pelo app da OPPO. Recomendado ao Duvier.
+
+## 25. Última tentativa: chamador informado como app da OPPO (01/12/2026 13:55)
+- Sonda `0.1.14-sonda50b`: sessão com `com.oplus.caller.package.name = "com.oplus.camera"`, aceita em bytes (como texto é recusada), mais remosaic e raw.size.
+- **RAW 8192×6144: a sessão continua recusada.** Com a mesma chave, a 4096×3072 vem o RAW normal. Relatório em `docs/lab/probe50mp_20261201_135545.txt`.
+- **Conclusão:** sem root, um app de terceiros não obtém o RAW de 50 MP desta tele. A recusa acontece ao montar a sessão, porque o tamanho não está entre as saídas anunciadas. Encerrado.

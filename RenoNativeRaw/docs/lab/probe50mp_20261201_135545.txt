@@ -1,0 +1,28 @@
+Probe 50 MP — 0.1.14-teste — 20261201_135545 — CPH2863
+chave de pedido com.mediatek.control.capture.remosaicenable
+chave de pedido com.mediatek.control.capture.seamless.remosaicenable
+chave de pedido com.mediatek.control.capture.packedRaw.enable
+chave de pedido com.mediatek.control.capture.processRaw.enable
+chave de pedido com.mediatek.control.capture.raw.bpp
+chave de pedido com.oplus.custom.support.raw.size
+chave caller: com.oplus.caller.package.name
+tamanhos RAW anunciados: [4096x3072]
+
+--- E: RAW 8192x6144 + remosaic + raw.size + caller=com.oplus.camera (texto)
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+caller recusado: IllegalArgumentException: Not an array: class java.lang.String
+falhou: IllegalStateException: sessão: configuração recusada pela câmera
+
+--- F: idem com caller em bytes
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+pedido: caller=com.oplus.camera (bytes)
+falhou: IllegalStateException: sessão: configuração recusada pela câmera
+
+--- G: RAW 4096x3072 + chaves + caller em bytes (controle)
+pedido: remosaic=1
+pedido: raw.size=8192x6144
+pedido: caller=com.oplus.camera (bytes)
+resultado: imagem 4096x3072 formato 32 rowStride 8192 pixelStride 2 bytes 25165824
+amostra: media 68 max 87

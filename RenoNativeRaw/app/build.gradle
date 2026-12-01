@@ -6,8 +6,8 @@ android {
         applicationId 'br.com.duvier.renonativeraw.natural114'
         minSdk 31
         targetSdk 36
-        versionCode 16
-        versionName '0.1.14-sonda50'
+        versionCode 17
+        versionName '0.1.14-sonda50b'
     }
     buildTypes {
         // 0.1.12: the delivered APK is non-debuggable (much faster fusion and development on the phone).
