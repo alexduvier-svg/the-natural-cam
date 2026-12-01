@@ -1,4 +1,8 @@
-# Reno Native RAW 0.1.0-teste
+# Reno Native RAW — projeto experimental
+
+**[Relatório técnico completo: pesquisa, versões, erros, ganhos e próximos passos](docs/RELATORIO_TECNICO.md)** — atualizado em 01/12/2026.
+
+## 0.1.0-teste
 Aplicativo independente, restrito à teleobjetiva ID 4 (12,19 mm) do CPH2863; não substitui o Natural Cam estável.
 Sem fusão, IA ou nitidez adicionada. JPEG é o arquivo da HAL, DNG é a saída RAW_SENSOR com metadados correspondentes.
 - AF central explícito; botão FOTO exige AF FOCUSED_LOCKED ou MF escolhido pelo usuário. AF falho não dispara.
