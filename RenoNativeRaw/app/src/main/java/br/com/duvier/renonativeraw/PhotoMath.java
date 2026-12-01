@@ -27,6 +27,20 @@ final class PhotoMath {
         if(n<1||mean/n<8)return 0;
         double l=mean/n;return energy/n/((l+16)*(l+16));
     }
+    /** 0.1.9: same score as focusScoreAdaptive, over the tapped region {x0,y0,x1,y1} instead of the center. */
+    static double focusScoreAdaptiveRoi(int[] p,int w,int h,int iso,int x0,int y0,int x1,int y1){
+        if(w<16||h<16||p.length!=w*h)return Double.NaN;
+        x0=Math.max(0,x0);y0=Math.max(0,y0);x1=Math.min(w,x1);y1=Math.min(h,y1);
+        if(x1-x0<12||y1-y0<12)return Double.NaN;
+        double floor=8+Math.min(32,Math.max(0,iso-800)/500.0);
+        double energy=0,mean=0;int n=0;
+        for(int yy=y0;yy<y1-6;yy+=2)for(int x=x0;x<x1-6;x+=2){
+            double c=block(p,w,x,yy),r=block(p,w,x+4,yy),d=block(p,w,x,yy+4);
+            double dx=r-c,dy=d-c;energy+=Math.max(0,dx*dx+dy*dy-floor);mean+=c;n++;
+        }
+        if(n<1||mean/n<8)return 0;
+        double l=mean/n;return energy/n/((l+16)*(l+16));
+    }
     private static double block(int[] p,int w,int x,int yy){int i=yy*w+x;return (y(p[i])+y(p[i+1])+y(p[i+w])+y(p[i+w+1]))*.25;}
     static int chooseFocus(double[] scores,int center){
         if(center<0||center>=scores.length||!Double.isFinite(scores[center]))throw new IllegalArgumentException("center");

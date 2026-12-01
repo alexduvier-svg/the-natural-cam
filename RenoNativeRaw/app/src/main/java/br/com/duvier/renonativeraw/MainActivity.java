@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.8-teste";
+    static final String VERSION = "0.1.9-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -46,6 +46,10 @@ public class MainActivity extends Activity {
     // 0.1.8 layout: direct choice chips, collapsible settings, queue badge over the preview.
     private final TextView[] zoomChips=new TextView[3], burstChips=new TextView[4];
     private TextView queueBadge;
+    // 0.1.9: tap-to-focus point in the preview (NaN = center), the marker, and the 4:3 box overlays live in.
+    private volatile float tapU=Float.NaN, tapV=Float.NaN;
+    private View focusMarker;
+    private FrameLayout box;
     private LinearLayout settingsPanel;
     private android.content.SharedPreferences prefs;
     // 0.1.8: fusion and development run on one background thread; the camera is free right after the burst.
@@ -59,7 +63,7 @@ public class MainActivity extends Activity {
         CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
     }
     private static synchronized Handler processor(){
-        if(processor==null){processThread=new HandlerThread("reno-process",android.os.Process.THREAD_PRIORITY_BACKGROUND);processThread.start();processor=new Handler(processThread.getLooper());}
+        if(processor==null){processThread=new HandlerThread("reno-process",android.os.Process.THREAD_PRIORITY_DEFAULT);processThread.start();processor=new Handler(processThread.getLooper());}
         return processor;
     }
     private boolean precision=true;
@@ -134,17 +138,19 @@ public class MainActivity extends Activity {
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,0,1);fp.topMargin=dp(6);root.addView(frame,fp);
-        frame.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        box=new FrameLayout(this);frame.addView(box,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));box.addView(view,new FrameLayout.LayoutParams(-1,-1));
         frame.addOnLayoutChangeListener((v,l,t,r,b2,ol,ot,or,ob)->{
             int w=r-l, ht=b2-t;if(w<=0||ht<=0)return;
             int vw=Math.min(w,Math.round(ht*0.75f)), vh=Math.min(ht,Math.round(vw*4f/3f));
-            FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)view.getLayoutParams();
-            if(p.width!=vw||p.height!=vh){p.width=vw;p.height=vh;view.setLayoutParams(p);}
+            FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)box.getLayoutParams();
+            if(p.width!=vw||p.height!=vh){p.width=vw;p.height=vh;box.setLayoutParams(p);}
         });
-        live=overlay("ISO —  ·  —  ·  —",11);frame.addView(live,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START));
+        live=overlay("ISO —  ·  —  ·  —",11);box.addView(live,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START));
         queueBadge=overlay("",12);queueBadge.setTextColor(0xff111111);queueBadge.setBackground(round(0xfff3d387,dp(12)));queueBadge.setVisibility(View.GONE);
-        frame.addView(queueBadge,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END));
-        confidence=overlay("FOCO · aguardando",12);frame.addView(confidence,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
+        box.addView(queueBadge,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.END));
+        confidence=overlay("FOCO · aguardando",12);box.addView(confidence,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
+        focusMarker=new View(this);focusMarker.setBackground(marker(0xfff3d387));focusMarker.setVisibility(View.GONE);
+        box.addView(focusMarker,new FrameLayout.LayoutParams(dp(76),dp(76)));
         status=label("Inicializando…",12);status.setTextColor(0xffbdbdbd);status.setMaxLines(2);status.setPadding(dp(2),dp(6),dp(2),dp(2));root.addView(status);
         // Settings: hidden by default; everything from 0.1.6 is still here.
         settingsPanel=new LinearLayout(this);settingsPanel.setOrientation(LinearLayout.VERTICAL);settingsPanel.setVisibility(View.GONE);
@@ -192,9 +198,15 @@ public class MainActivity extends Activity {
         shot=new Button(this);shot.setText("");shot.setContentDescription("Foto");
         android.graphics.drawable.GradientDrawable ring=new android.graphics.drawable.GradientDrawable();ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);ring.setColor(0xffffffff);ring.setStroke(dp(5),0xff5a5a5a);shot.setBackground(ring);
         LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(78),dp(78));sp.setMargins(dp(18),0,dp(18),0);bottom.addView(shot,sp);shot.setOnClickListener(v->post(this::shutter));
-        focus=button(bottom,"◎ Focar",()->post(()->{if(manualMode)startContrast();else startFocus(false);}));
+        focus=button(bottom,"◎ Focar",()->{hideMarker();post(()->{tapU=Float.NaN;tapV=Float.NaN;if(preview!=null)preview.set(CaptureRequest.CONTROL_AF_REGIONS,afRegions());if(manualMode)startContrast();else startFocus(false);});});
         root.addView(bottom);
-        view.setOnClickListener(v->post(()->{if(!manualMode)startFocus(false);}));
+        view.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==MotionEvent.ACTION_UP){
+                float u=e.getX()/Math.max(1,v.getWidth()),w=e.getY()/Math.max(1,v.getHeight());
+                showMarker(e.getX(),e.getY());post(()->tapFocus(u,w));v.performClick();
+            }
+            return true;
+        });
         setContentView(root);
         root.requestApplyInsets();
         updateBadge();
@@ -216,6 +228,28 @@ public class MainActivity extends Activity {
     }
     private void paint(TextView t,boolean on){t.setBackground(round(on?0xfff3d387:0x26ffffff,dp(20)));t.setTextColor(on?0xff111111:0xffeeeeee);t.setTypeface(null,on?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL);}
     private void refreshChips(){for(int i=0;i<zoomChips.length;i++)paint(zoomChips[i],i==zoomIndex);for(int i=0;i<burstChips.length;i++)paint(burstChips[i],i==burstIndex);}
+    private android.graphics.drawable.GradientDrawable marker(int color){android.graphics.drawable.GradientDrawable g=new android.graphics.drawable.GradientDrawable();g.setStroke(dp(2),color);g.setCornerRadius(dp(8));return g;}
+    private void showMarker(float x,float y){focusMarker.setTranslationX(x-dp(38));focusMarker.setTranslationY(y-dp(38));focusMarker.setBackground(marker(0xfff3d387));focusMarker.setVisibility(View.VISIBLE);}
+    private void hideMarker(){runOnUiThread(()->{if(focusMarker!=null)focusMarker.setVisibility(View.GONE);});}
+    /** 0.1.9: AF region at the tapped point, in the post-zoom active array (Camera2 API 30+ convention). */
+    private android.hardware.camera2.params.MeteringRectangle[] afRegions(){
+        float u=tapU,v=tapV;
+        if(chars==null||!Float.isFinite(u)||!Float.isFinite(v))return null;
+        Integer max=chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        android.graphics.Rect a=chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        if(max==null||max<1||a==null)return null;
+        Integer so=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        float[] sp=TapMap.toSensor(u,v,so==null?90:so);
+        int[] r=TapMap.region(sp[0],sp[1],a.width(),a.height(),.125f);
+        return new android.hardware.camera2.params.MeteringRectangle[]{new android.hardware.camera2.params.MeteringRectangle(r[0],r[1],r[2]-r[0],r[3]-r[1],android.hardware.camera2.params.MeteringRectangle.METERING_WEIGHT_MAX)};
+    }
+    private String focusPoint(){float u=tapU,v=tapV;return Float.isFinite(u)?String.format(Locale.US,"%.3f,%.3f",u,v):"centro";}
+    private void tapFocus(float u,float v){
+        if(busy||waitingAf||preview==null)return;
+        tapU=u;tapV=v;
+        preview.set(CaptureRequest.CONTROL_AF_REGIONS,afRegions());
+        if(manualMode)startContrast();else startFocus(false);
+    }
     private void toggleSettings(){boolean open=settingsPanel.getVisibility()!=View.VISIBLE;settingsPanel.setVisibility(open?View.VISIBLE:View.GONE);settingsButton.setText(open?"Fechar":"Ajustes");}
     private void shutterState(boolean capturing){runOnUiThread(()->{if(shot!=null){shot.setAlpha(capturing?.35f:1f);}});}
     private void updateBadge(){int n=GATE.inUse()-(gateHeld?1:0);if(queueBadge==null)return;queueBadge.setVisibility(n>0?View.VISIBLE:View.GONE);queueBadge.setText(n==1?"Processando 1":"Processando "+n);}
@@ -342,6 +376,7 @@ public class MainActivity extends Activity {
         applyExposure(b);
         b.set(CaptureRequest.CONTROL_AF_MODE,(manualMode||locked||settling)?CaptureRequest.CONTROL_AF_MODE_OFF:CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
         b.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+        b.set(CaptureRequest.CONTROL_AF_REGIONS,afRegions());
         if(manualMode)b.set(CaptureRequest.LENS_FOCUS_DISTANCE,manualDiopters);
         else if((locked||settling)&&Float.isFinite(heldFocus))b.set(CaptureRequest.LENS_FOCUS_DISTANCE,heldFocus);
         else b.set(CaptureRequest.LENS_FOCUS_DISTANCE,null);
@@ -435,7 +470,7 @@ public class MainActivity extends Activity {
     };
     private static boolean stable(Integer state){return state!=null&&state==CaptureResult.LENS_STATE_STATIONARY;}
     private void confidence(String msg,int level){
-        runOnUiThread(()->{confidence.setText(msg);confidence.setTextColor(level==2?0xff80e2b1:level==1?0xfff3d387:0xffdddddd);});
+        runOnUiThread(()->{confidence.setText(msg);confidence.setTextColor(level==2?0xff80e2b1:level==1?0xfff3d387:0xffdddddd);if(focusMarker!=null&&focusMarker.getVisibility()==View.VISIBLE)focusMarker.setBackground(marker(level==2?0xff80e2b1:0xfff3d387));});
     }
     private void resumeAf(){
         if(manualMode||preview==null||session==null)return;
@@ -491,7 +526,7 @@ public class MainActivity extends Activity {
             try{
                 if(scanning&&view.isAvailable()){
                     bm=view.getBitmap(192,256);
-                    if(bm!=null){int[] pixels=new int[192*256];bm.getPixels(pixels,0,192,0,0,192,256);score=PhotoMath.focusScoreAdaptive(pixels,192,256,iso);}
+                    if(bm!=null){int[] pixels=new int[192*256];bm.getPixels(pixels,0,192,0,0,192,256);float tu=tapU,tv=tapV;if(Float.isFinite(tu)){int[] q=TapMap.roi(tu,tv,192,256);score=PhotoMath.focusScoreAdaptiveRoi(pixels,192,256,iso,q[0],q[1],q[2],q[3]);}else score=PhotoMath.focusScoreAdaptive(pixels,192,256,iso);}
                 }
             }catch(RuntimeException ignored){}finally{if(bm!=null)bm.recycle();}
             final double value=score;
@@ -588,7 +623,7 @@ public class MainActivity extends Activity {
         else startFocus(true);
     }
     private void selectZoom(int i){
-        if(busy||waitingAf||preview==null||i==zoomIndex)return;zoomIndex=i;ratio=ratios[zoomIndex];locked=false;heldFocus=Float.NaN;holdEpoch++;
+        if(busy||waitingAf||preview==null||i==zoomIndex)return;zoomIndex=i;tapU=Float.NaN;tapV=Float.NaN;hideMarker();ratio=ratios[zoomIndex];locked=false;heldFocus=Float.NaN;holdEpoch++;
         prefs.edit().putInt("zoom",zoomIndex).apply();
         try{apply(preview);repeat();runOnUiThread(this::refreshChips);message("Zoom "+zoomLabels[zoomIndex]+" na ID 4. DNG mantém o sensor inteiro.");}catch(Exception e){message("Zoom: "+e.getMessage());}
     }
@@ -677,7 +712,7 @@ public class MainActivity extends Activity {
             String jpegReal="none";
             if(withJpeg){Uri j=createFile(name+".jpg","image/jpeg",true);created.add(j);try(OutputStream out=requireStream(j)){ByteBuffer buf=pendingJpeg.getPlanes()[0].getBuffer();byte[] bytes=new byte[buf.remaining()];buf.get(bytes);out.write(bytes);jpegReal=jpegDims(bytes);}}
             Uri meta=createFile(name+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\niso_requested="+(isoChoice==0?"auto":isoOptions[isoChoice])+"\nshutter_requested="+(timeChoice==0?"auto":"1/"+timeOptions[timeChoice])+"\nwb_lock="+wbLocked+"\norientation="+captureOrientation+"\nfocus_calibration="+chars.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)+"\nfocus_scan="+scanReport+"\n"
+            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\niso_requested="+(isoChoice==0?"auto":isoOptions[isoChoice])+"\nshutter_requested="+(timeChoice==0?"auto":"1/"+timeOptions[timeChoice])+"\nwb_lock="+wbLocked+"\norientation="+captureOrientation+"\nfocus_calibration="+chars.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)+"\nfocus_scan="+scanReport+";point="+focusPoint()+"\n"
                 +"app_version="+VERSION+"\njpeg_real="+jpegReal+"\n"+resultInfo(stillResult)+captureCaps;
             try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
@@ -784,7 +819,7 @@ public class MainActivity extends Activity {
             burstWrittenNs=SystemClock.elapsedRealtimeNanos();burstActive=false;
             stopWriter();pool.clear();pool=null;
             Job j=new Job();int n=burstGoal;
-            j.name=burstName;j.scanReport=scanReport;j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
+            j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
             j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
             j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
             for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
@@ -827,7 +862,8 @@ public class MainActivity extends Activity {
     private static long heapNow(){Runtime rt=Runtime.getRuntime();return rt.totalMemory()-rt.freeMemory();}
     /** 0.1.8: runs on the background thread. Same fusion, development and files as 0.1.7 saveBurst. */
     private static void processJob(Context app,Job j){
-        long start=SystemClock.elapsedRealtimeNanos();long heap=heapNow();
+        long start=SystemClock.elapsedRealtimeNanos();long heap=heapNow();long cpu0=Debug.threadCpuTimeNanos();
+        PowerManager pm=app.getSystemService(PowerManager.class);int thermal0=pm==null?-1:pm.getCurrentThermalStatus();
         ContentResolver cr=app.getContentResolver();
         ArrayList<Uri> created=new ArrayList<>();
         CameraCharacteristics chars=j.chars;
@@ -887,7 +923,8 @@ public class MainActivity extends Activity {
                 +"processing=segundo_plano\nqueue_at_handoff="+j.queueAtHandoff+"\nt_queue_wait_ms="+BurstTiming.ms(start-j.handoffNs)
                 +"\nt_load_ms="+BurstTiming.ms(loadNs)+"\nt_fuse_ms="+BurstTiming.ms(fuseNs)+"\nt_save_dng_ms="+BurstTiming.ms(saveNs)+"\nt_develop_ms="+BurstTiming.ms(developNs)
                 +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-j.startNs)
-                +"\nprocess_heap_peak_mb="+(heap>>20)+"\n"
+                +"\nprocess_heap_peak_mb="+(heap>>20)+"\nprocess_priority=default\nprocess_cpu_ms="+BurstTiming.ms(Debug.threadCpuTimeNanos()-cpu0)
+                +"\nthermal_status_start="+thermal0+"\nthermal_status_end="+(pm==null?-1:pm.getCurrentThermalStatus())+"\n"
                 +resultInfo(ref.result)+j.caps;
             try(OutputStream out=requireStream(cr,meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(u,v,null,null);}

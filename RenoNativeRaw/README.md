@@ -65,3 +65,12 @@ Pacote `br.com.duvier.renonativeraw.natural18`, versionCode 9. **A imagem não m
   - EV, AF/AF-C/MF, Lupa, ISO, T, WB, Precisão/Clássico e 12/3 MP ficam no painel Ajustes, recolhido.
   - Modo, zoom, motor e resolução são lembrados entre aberturas.
 - Teste sintético novo: `JobGateTest` (capacidade, liberação e concorrência). Os demais continuam passando.
+
+## 0.1.9 — foco no ponto tocado
+Pacote `br.com.duvier.renonativeraw.natural19`, versionCode 10. **A imagem não muda** em relação à 0.1.7/0.1.8.
+- **Toque no visor:** foca naquele ponto. O app manda uma região de AF (1/8 do lado menor do sensor) na posição tocada, convertida pela orientação do sensor (`TapMap`), e o refinamento por contraste mede a mesma região da prévia, não mais o centro. Um quadrado aparece no ponto tocado: amarelo enquanto busca, verde quando a lente trava. Em MF, o toque refina o foco no ponto tocado.
+- **Botão Focar:** volta ao centro. Trocar o zoom também volta ao centro.
+- **Ficha:** `focus_scan` termina com `point=u,v` (ou `point=centro`).
+- **Faixas de informação** (ISO/tempo/foco, foco, "Processando N") agora ficam presas ao visor 4:3, não às bordas da área livre.
+- **Processamento em segundo plano com prioridade normal** (era baixa). A ficha registra `process_cpu_ms`, `thermal_status_start` e `thermal_status_end`, para explicar fusões lentas. Na 0.1.8, a segunda Max seguida levou 190 s de fusão, contra 33 s da primeira.
+- Teste sintético novo: `TapFocusTest` (17 verificações: orientações 0/90/180/270, região dentro do sensor, ROI da prévia, a pontuação no centro igual à antiga bit a bit e um padrão nítido fora do centro visto só pela ROI tocada).

@@ -3,11 +3,11 @@ android {
     namespace 'br.com.duvier.renonativeraw'
     compileSdk 36
     defaultConfig {
-        applicationId 'br.com.duvier.renonativeraw.natural18'
+        applicationId 'br.com.duvier.renonativeraw.natural19'
         minSdk 31
         targetSdk 36
-        versionCode 9
-        versionName '0.1.8-teste'
+        versionCode 10
+        versionName '0.1.9-teste'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

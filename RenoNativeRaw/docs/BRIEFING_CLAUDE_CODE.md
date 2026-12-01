@@ -107,3 +107,14 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
 - Se a tela agrada para fotografar.
 
 **Próximo:** 0.1.9 = D2 (realces magenta) + aplicar o mapa de sombreamento na revelação NATURAL + M5 (EXIF), com comparação antes/depois.
+
+## 12. Medições de qualidade de 01/12 (0.1.8, `RENO_20261201_094606_037`, celular apoiado, 16/16 aceitos)
+- **MAX.dng contra ORIGINAL.dng**, revelados pelo mesmo caminho mínimo (Bayer 2×2, WB do DNG, mesma escala, sem nitidez nem redução de ruído):
+  - Alta frequência na parede lisa: 3,94 → 0,82, ou seja **−79 % de ruído**. O teórico para 16 quadros é −75 %.
+  - No texto da Colgate e na madeira, a energia fica em 87 % e 71 % do original: os detalhes ficam, e o que sai é ruído.
+  - Visualmente, letras e bordas tão nítidas quanto no ORIGINAL, sem fantasma.
+- **NATURAL.jpg contra o JPEG da OPPO (ORIGINAL.jpg):**
+  - Mesmo enquadramento agora (D3 resolvido).
+  - O NATURAL tem metade do ruído (0,84 contra 1,63), mas sai mais escuro (média 147 contra 174), mais frio (R−B 5 contra 13), com vinheta visível e mais macio, porque a OPPO aplica nitidez e curva.
+  - É a revelação do app, não a fusão. Próxima versão de imagem: curva tonal neutra (M4), mapa de sombreamento na revelação (D4), realces (D2) e EXIF (M5), com comparação antes/depois.
+- O Duvier pediu foco no ponto tocado (feito na 0.1.9) e julga a qualidade pela galeria e pelos DNG.
