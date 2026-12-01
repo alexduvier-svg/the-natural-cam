@@ -1,0 +1,61 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="83787CFF5E794565952D660C8EC3C55A"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="15.0"
+   crs:ProcessVersion="11.0"
+   crs:Sharpness="18"
+   crs:SharpenRadius="+0.8"
+   crs:SharpenDetail="12"
+   crs:SharpenEdgeMasking="65"
+   crs:GrainAmount="8"
+   crs:GrainSize="12"
+   crs:GrainFrequency="60"
+   crs:Exposure2012="-0.30"
+   crs:Contrast2012="+16"
+   crs:Highlights2012="-22"
+   crs:Shadows2012="-4"
+   crs:Whites2012="-6"
+   crs:Blacks2012="-16"
+   crs:Texture="+14"
+   crs:Clarity2012="+8"
+   crs:Vibrance="+0"
+   crs:Saturation="-10"
+   crs:PostCropVignetteAmount="-16"
+   crs:PostCropVignetteMidpoint="40"
+   crs:PostCropVignetteFeather="70"
+   crs:SplitToningShadowHue="30"
+   crs:SplitToningShadowSaturation="6"
+   crs:SplitToningBalance="+0"
+   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">RP 3 · Pele negra · Low-key dramático</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno Portraits</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Fundo escuro, luz lateral, pele com textura e cor contida (referência de retrato de autor tipo Joey L).</rdf:li>
+    </rdf:Alt>
+   </crs:Description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

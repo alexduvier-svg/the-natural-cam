@@ -1,0 +1,58 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="AC86BD45241C4AF2A2DC032A068163A5"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="15.0"
+   crs:ProcessVersion="11.0"
+   crs:Contrast2012="+26"
+   crs:Highlights2012="-15"
+   crs:Blacks2012="-6"
+   crs:Shadows2012="+4"
+   crs:Saturation="+10"
+   crs:Vibrance="+7"
+   crs:IncrementalTemperature="+9"
+   crs:SaturationAdjustmentRed="+14"
+   crs:LuminanceAdjustmentRed="-6"
+   crs:HueAdjustmentBlue="-12"
+   crs:SaturationAdjustmentAqua="+10"
+   crs:SaturationAdjustmentBlue="+6"
+   crs:Texture="+4"
+   crs:Clarity2012="+6"
+   crs:GrainAmount="8"
+   crs:GrainSize="18"
+   crs:GrainFrequency="50"
+   crs:PostCropVignetteAmount="-18"
+   crs:PostCropVignetteMidpoint="40"
+   crs:PostCropVignetteFeather="70"
+   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">FH · Fim de tarde</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno Styles · Herzog</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Sol baixo dourado, sombras profundas e luz recortada.</rdf:li>
+    </rdf:Alt>
+   </crs:Description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

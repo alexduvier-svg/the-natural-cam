@@ -1,0 +1,51 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="F954E0ADE297490A96D68741D53CDC9C"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="15.0"
+   crs:ProcessVersion="11.0"
+   crs:Contrast2012="+24"
+   crs:Highlights2012="-14"
+   crs:Blacks2012="-6"
+   crs:Shadows2012="+4"
+   crs:ConvertToGrayscale="True"
+   crs:GrayMixerRed="+66"
+   crs:GrayMixerOrange="+40"
+   crs:GrayMixerYellow="-27"
+   crs:GrayMixerGreen="-40"
+   crs:GrayMixerAqua="-9"
+   crs:GrayMixerBlue="-57"
+   crs:GrayMixerPurple="+0"
+   crs:GrayMixerMagenta="+16"
+   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">F · Prata vermelho</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno Styles · Fuji</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Estilo F · Prata vermelho do X Cam.</rdf:li>
+    </rdf:Alt>
+   </crs:Description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

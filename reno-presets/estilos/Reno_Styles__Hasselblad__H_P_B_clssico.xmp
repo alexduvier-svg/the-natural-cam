@@ -1,0 +1,51 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="55A2C9315BE24806AB904A0A8DCE8A00"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="15.0"
+   crs:ProcessVersion="11.0"
+   crs:Contrast2012="+20"
+   crs:Highlights2012="-21"
+   crs:Blacks2012="-4"
+   crs:Shadows2012="+4"
+   crs:ConvertToGrayscale="True"
+   crs:GrayMixerRed="+10"
+   crs:GrayMixerOrange="+6"
+   crs:GrayMixerYellow="-4"
+   crs:GrayMixerGreen="-6"
+   crs:GrayMixerAqua="-1"
+   crs:GrayMixerBlue="-9"
+   crs:GrayMixerPurple="+0"
+   crs:GrayMixerMagenta="+2"
+   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">H · P&amp;B clássico</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno Styles · Hasselblad</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Estilo H · P&amp;B clássico do X Cam.</rdf:li>
+    </rdf:Alt>
+   </crs:Description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>

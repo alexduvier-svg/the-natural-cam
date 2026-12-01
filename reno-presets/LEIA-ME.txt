@@ -1,0 +1,30 @@
+PRESETS DO LIGHTROOM PARA O OPPO RENO16 PRO (01/12/2026)
+
+Grupo no Lightroom: "Reno16 Pro"
+
+1. Reno 1 - Alta resolução 50MP (tele 3,5x)
+   Para fotos do modo Alta resolução na tele (6144 x 8192).
+   Ao exportar: lado maior 6000 px (24 MP), que fica mais limpo e nítido por pixel.
+2. Reno 2 - Retrato
+   Para o modo Retrato (tele). Nitidez mínima para não marcar o recorte do desfoque.
+3. Reno 3 - 7x e 10x (tele recortada)
+   Para 7x/10x do modo normal feitos com a tele (objeto a uns 2 m ou mais).
+   Mais Textura e grão para tirar o aspecto liso, de plástico.
+4. Reno 4 - MAX.dng do Reno Native RAW
+   Para o MAX.dng do app (fusão Detalhe, sem limpeza). Limpeza e nitidez moderadas.
+
+O QUE OS PRESETS FAZEM (calibrado na mesma cena, contra o X8 Ultra)
+- Baixam a exposição (de 0,3 a 0,6 EV) e seguram os realces, como o X8.
+- Dão mais cor (Vibrance/Saturação) e um pouco mais de calor, como o X8.
+- Somam Textura e um grão fino para tirar o aspecto "plástico" da limpeza de ruído da OPPO.
+- Nitidez leve nos JPEG, que já vêm com nitidez da OPPO; nitidez e redução de ruído moderadas só no DNG.
+
+São um PONTO DE PARTIDA medido: o Lightroom não foi aberto para conferir. Ajuste fino mais comum:
+Exposição (+/- 0,3), Textura e Grão.
+
+COMO IMPORTAR
+- Lightroom no celular: abra uma foto > Predefinições > menu (...) > Importar predefinições >
+  escolha "Reno16Pro_presets_Lightroom.zip" na pasta Download.
+- Lightroom Classic (PC): Revelação > painel Predefinições > "+" > Importar predefinições >
+  escolha o .zip.
+- Lightroom (PC/Mac): Editar > Predefinições > (...) > Importar predefinições > escolha o .zip.

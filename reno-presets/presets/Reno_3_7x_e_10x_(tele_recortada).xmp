@@ -1,0 +1,70 @@
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000 1.000000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:PresetType="Normal"
+   crs:Cluster=""
+   crs:UUID="1C8A0BAB3A534B5C8D3AFE5713CE73DD"
+   crs:SupportsAmount="False"
+   crs:SupportsColor="True"
+   crs:SupportsMonochrome="True"
+   crs:SupportsHighDynamicRange="True"
+   crs:SupportsNormalDynamicRange="True"
+   crs:SupportsSceneReferred="True"
+   crs:SupportsOutputReferred="True"
+   crs:CameraModelRestriction=""
+   crs:Copyright=""
+   crs:ContactInfo=""
+   crs:Version="15.0"
+   crs:ProcessVersion="11.0"
+   crs:Exposure2012="-0.30"
+   crs:Contrast2012="+5"
+   crs:Highlights2012="-25"
+   crs:Shadows2012="+6"
+   crs:Whites2012="-10"
+   crs:Blacks2012="-5"
+   crs:Texture="+18"
+   crs:Clarity2012="+3"
+   crs:Dehaze="+0"
+   crs:Vibrance="+12"
+   crs:Saturation="+4"
+   crs:IncrementalTemperature="+2"
+   crs:IncrementalTint="+0"
+   crs:Sharpness="12"
+   crs:SharpenRadius="+0.7"
+   crs:SharpenDetail="15"
+   crs:SharpenEdgeMasking="55"
+   crs:GrainAmount="12"
+   crs:GrainSize="14"
+   crs:GrainFrequency="60"
+   crs:LuminanceSmoothing="0"
+   crs:ColorNoiseReduction="0"
+   crs:HasSettings="True">
+   <crs:Name>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno 3 - 7x e 10x (tele recortada)</rdf:li>
+    </rdf:Alt>
+   </crs:Name>
+   <crs:ShortName>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default"/>
+    </rdf:Alt>
+   </crs:ShortName>
+   <crs:SortName>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default"/>
+    </rdf:Alt>
+   </crs:SortName>
+   <crs:Group>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Reno16 Pro</rdf:li>
+    </rdf:Alt>
+   </crs:Group>
+   <crs:Description>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">7x/10x da câmera normal com a tele. Mais textura e grão contra o liso da limpeza de ruído.</rdf:li>
+    </rdf:Alt>
+   </crs:Description>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
