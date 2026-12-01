@@ -2,6 +2,8 @@
 
 **[Relatório técnico completo: pesquisa, versões, erros, ganhos e próximos passos](docs/RELATORIO_TECNICO.md)** — atualizado em 01/12/2026.
 
+**Para o Claude Code:** [CLAUDE.md](CLAUDE.md) · [Briefing e plano 0.1.7 → 0.2](docs/BRIEFING_CLAUDE_CODE.md) · [Prompts prontos](docs/PROMPTS_CLAUDE_CODE.md)
+
 ## 0.1.0-teste
 Aplicativo independente, restrito à teleobjetiva ID 4 (12,19 mm) do CPH2863; não substitui o Natural Cam estável.
 Sem fusão, IA ou nitidez adicionada. JPEG é o arquivo da HAL, DNG é a saída RAW_SENSOR com metadados correspondentes.
