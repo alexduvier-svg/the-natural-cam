@@ -1,7 +1,7 @@
 package br.com.duvier.renonativeraw;
 public class FocusPlanTest {
  public static void main(String[] args){
-  float[] wide=FocusPlan.positions(2.5f,.888f,true);
+  float[] wide=FocusPlan.positions(2.5f,.888f,true,false);
   if(wide[0]!=0||wide[wide.length-1]!=2.5f)throw new AssertionError("wide bounds");
   float[] near=FocusPlan.positions(2.5f,0,false,false);
   if(near[0]!=0||near[near.length-1]>.11f)throw new AssertionError("fine bounds");
