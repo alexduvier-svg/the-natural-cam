@@ -27,11 +27,11 @@ jobs:
         run: |
           APK=RenoNativeRaw/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          cp "$APK" RenoNativeRaw-0.1.1-teste.apk
-          sha256sum RenoNativeRaw-0.1.1-teste.apk > SHA256SUMS.txt
+          cp "$APK" RenoNativeRaw-0.1.2-teste.apk
+          sha256sum RenoNativeRaw-0.1.2-teste.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RenoNativeRaw-0.1.1-teste
+          name: RenoNativeRaw-0.1.2-teste
           path: |
-            RenoNativeRaw-0.1.1-teste.apk
+            RenoNativeRaw-0.1.2-teste.apk
             SHA256SUMS.txt

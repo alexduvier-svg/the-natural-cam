@@ -16,3 +16,6 @@ Sem fusão, IA ou nitidez adicionada. JPEG é o arquivo da HAL, DNG é a saída 
 - MF inicial em 0,888 D (referência do teste, não universal); ajuste fino ±0,02 D. FOCAR volta ao AF. Lupa central de prévia 2× não altera arquivo. WB pode ser travado. JPEG solicita NR FAST se anunciado; DNG preservado.
 - Insets da interface e proporção 4:3 no visor; registra orientação e calibração. A orientação do DNG depende da interpretação da tag EXIF pelo leitor.
 - Ainda sem fusão RAW e sem denoise customizado; qualidade não testada no celular. Builds de debug podem ter assinaturas distintas; não remover app/dados automaticamente.
+
+## 0.1.2 Max RAW
+4/8/16 frames, fixed exposure and focus, WB lock requested, per-frame metadata checks, sharpness reference from smoothed RAW, translation alignment at Bayer-compatible even-pixel offsets and local motion rejection. Saves original reference DNG/JPEG and experimental fused DNG/JPEG separately; JPEG fusion is independently aligned in RGB, not a development of fused DNG. No super-resolution/subpixel warp or AI. Fused DNG retains reference metadata; verify with raw reader. If frames are rejected, count is shown; no guaranteed gain. Cache disk use up to about 400 MB plus JPEGs; largeHeap needed for full-res JPEG fusion. Device orientation tag based on physical orientation. Compare at 3.5× on static subject. Not tested on device.
