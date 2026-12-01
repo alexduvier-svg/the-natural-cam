@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.9-teste";
+    static final String VERSION = "0.1.10-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -42,7 +42,8 @@ public class MainActivity extends Activity {
     private long lastUiUpdate;
     private float lastFocus = Float.NaN;
     private int captureOrientation;
-    private Button engineButton, renderButton, settingsButton;
+    private Button engineButton, renderButton, settingsButton, compareButton;
+    private boolean compareDevelop;
     // 0.1.8 layout: direct choice chips, collapsible settings, queue badge over the preview.
     private final TextView[] zoomChips=new TextView[3], burstChips=new TextView[4];
     private TextView queueBadge;
@@ -59,7 +60,7 @@ public class MainActivity extends Activity {
     private static volatile java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     private boolean gateHeld;
     static final class Job{
-        String name,scanReport,captureReport,caps;boolean precision,fullRender;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
+        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
         CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
     }
     private static synchronized Handler processor(){
@@ -127,7 +128,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("reno",MODE_PRIVATE);
         burstIndex=Math.max(0,Math.min(burstOptions.length-1,prefs.getInt("burst",0)));
         zoomIndex=Math.max(0,Math.min(ratios.length-1,prefs.getInt("zoom",0)));ratio=ratios[zoomIndex];
-        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);
+        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);
         if(GATE.inUse()==0)cleanOrphans();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff000000);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(10)+bars.left,dp(4)+bars.top,dp(10)+bars.right,dp(8)+bars.bottom);return insets;});
@@ -167,6 +168,7 @@ public class MainActivity extends Activity {
         LinearLayout r3=new LinearLayout(this);
         engineButton=button(r3,precision?"Precisão":"Clássico",()->post(()->{if(busy||waitingAf)return;precision=!precision;prefs.edit().putBoolean("precision",precision).apply();runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2.");}));
         renderButton=button(r3,fullRender?"12 MP":"3 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;prefs.edit().putBoolean("full",fullRender).apply();runOnUiThread(()->renderButton.setText(fullRender?"12 MP":"3 MP"));}));
+        compareButton=button(r3,compareDevelop?"Comparar: sim":"Comparar: não",()->post(()->{compareDevelop=!compareDevelop;prefs.edit().putBoolean("compare",compareDevelop).apply();runOnUiThread(()->compareButton.setText(compareDevelop?"Comparar: sim":"Comparar: não"));message(compareDevelop?"Comparar: cada Max grava também as revelações A (0.1.9), B (+sombra) e C (+realce).":"Comparar desligado: só o NATURAL novo.");}));
         settingsPanel.addView(r3);
         fineRow=new LinearLayout(this);
         button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
@@ -820,7 +822,7 @@ public class MainActivity extends Activity {
             stopWriter();pool.clear();pool=null;
             Job j=new Job();int n=burstGoal;
             j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
-            j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
+            j.compare=compareDevelop;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
             j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
             for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
             j.captureReport=captureReport(j);
@@ -859,6 +861,39 @@ public class MainActivity extends Activity {
          .append("\npool_buffers=").append(poolCapacity).append("\npool_peak=").append(poolPeak).append("\ncapture_heap_peak_mb=").append(heapPeak>>20).append("\ncapture_native_heap_peak_mb=").append(nativePeak>>20).append('\n');
         return b.toString();
     }
+    /** 0.1.10 (M5): EXIF for the developed JPEG. Metadata only; a failure never loses the photo. */
+    private static String writeExif(File f,CaptureResult r,CameraCharacteristics c,Job j,String develop){
+        try{
+            android.media.ExifInterface e=new android.media.ExifInterface(f.getPath());
+            String when=new SimpleDateFormat("yyyy:MM:dd HH:mm:ss",Locale.US).format(new Date(j.wallMs));
+            e.setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL,when);
+            e.setAttribute(android.media.ExifInterface.TAG_DATETIME_DIGITIZED,when);
+            e.setAttribute(android.media.ExifInterface.TAG_DATETIME,when);
+            e.setAttribute(android.media.ExifInterface.TAG_MAKE,Build.MANUFACTURER);
+            e.setAttribute(android.media.ExifInterface.TAG_MODEL,Build.MODEL);
+            e.setAttribute(android.media.ExifInterface.TAG_SOFTWARE,"Reno Native RAW "+VERSION+" ("+develop+")");
+            e.setAttribute(android.media.ExifInterface.TAG_ORIENTATION,"1");
+            Integer iso=r.get(CaptureResult.SENSOR_SENSITIVITY);
+            // TAG_ISO_SPEED_RATINGS is EXIF tag 0x8827 (PhotographicSensitivity in EXIF 2.3).
+            if(iso!=null)e.setAttribute(android.media.ExifInterface.TAG_ISO_SPEED_RATINGS,String.valueOf(iso));
+            Long ns=r.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+            if(ns!=null&&ns>0)e.setAttribute(android.media.ExifInterface.TAG_EXPOSURE_TIME,ns+"/1000000000");
+            Float ap=r.get(CaptureResult.LENS_APERTURE);
+            if(ap!=null)e.setAttribute(android.media.ExifInterface.TAG_F_NUMBER,Math.round(ap*100)+"/100");
+            Float fl=r.get(CaptureResult.LENS_FOCAL_LENGTH);
+            if(fl!=null){
+                e.setAttribute(android.media.ExifInterface.TAG_FOCAL_LENGTH,Math.round(fl*100)+"/100");
+                android.util.SizeF phys=c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                if(phys!=null&&phys.getWidth()>0){
+                    double diag=Math.hypot(phys.getWidth(),phys.getHeight());
+                    // The NATURAL JPEG is cropped by the zoom ratio, so its 35 mm equivalent grows with it.
+                    e.setAttribute(android.media.ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,String.valueOf(Math.round(fl*43.27/diag*Math.max(1,j.ratio))));
+                }
+            }
+            e.saveAttributes();
+            return "ok";
+        }catch(Exception ex){return "falhou "+ex.getMessage();}
+    }
     private static long heapNow(){Runtime rt=Runtime.getRuntime();return rt.totalMemory()-rt.freeMemory();}
     /** 0.1.8: runs on the background thread. Same fusion, development and files as 0.1.7 saveBurst. */
     private static void processJob(Context app,Job j){
@@ -893,18 +928,32 @@ public class MainActivity extends Activity {
                 }
             }
             long saveNs=SystemClock.elapsedRealtimeNanos()-save0;
-            String renderStatus="não solicitado";long develop0=SystemClock.elapsedRealtimeNanos();
+            String renderStatus="não solicitado";long develop0=SystemClock.elapsedRealtimeNanos();StringBuilder developLog=new StringBuilder();
             if(j.precision&&raw.used>1){
-                Uri natural=null;
-                android.graphics.Bitmap rendered=null;
-                try{
-                    say("Processando "+j.name.substring(Math.max(0,j.name.length()-10))+": revelando NATURAL…");
-                    rendered=j.fullRender?RawDevelopFull.render(raw.bytes,ref,chars,j.orientation,j.ratio):RawDevelop.render(raw.bytes,ref,chars,j.orientation,j.ratio);
-                    natural=createFile(cr,j.name+"_NATURAL.jpg","image/jpeg",true);
-                    try(OutputStream out=requireStream(cr,natural)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
-                    created.add(natural);renderStatus=(j.fullRender?"RAW integral":"RAW 2x2")+", "+rendered.getWidth()+"x"+rendered.getHeight();
-                }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{cr.delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
-                finally{heap=Math.max(heap,heapNow());if(rendered!=null)rendered.recycle();}
+                // 0.1.10: complete development by default; "Comparar" also writes A (0.1.9), B (+shading), C (+highlights).
+                List<DevelopOptions> plan=j.fullRender?DevelopOptions.plan(j.compare):Collections.singletonList(new DevelopOptions("3MP_0.1.9","_NATURAL",false,false,false));
+                for(DevelopOptions o:plan){
+                    Uri natural=null;
+                    android.graphics.Bitmap rendered=null;long t0=SystemClock.elapsedRealtimeNanos();
+                    try{
+                        say("Processando "+j.name.substring(Math.max(0,j.name.length()-10))+": revelando "+o.name+"…");
+                        rendered=j.fullRender?RawDevelopFull.render(raw.bytes,ref,chars,j.orientation,j.ratio,o):RawDevelop.render(raw.bytes,ref,chars,j.orientation,j.ratio);
+                        File tmp=new File(j.dir,"develop.jpg");
+                        try(OutputStream out=new FileOutputStream(tmp)){if(!rendered.compress(android.graphics.Bitmap.CompressFormat.JPEG,98,out))throw new IOException("JPEG RAW falhou.");}
+                        String exif=writeExif(tmp,ref.result,chars,j,o.name);
+                        natural=createFile(cr,j.name+o.suffix+".jpg","image/jpeg",true);
+                        try(OutputStream out=requireStream(cr,natural);InputStream in=new FileInputStream(tmp)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
+                        if(!tmp.delete())tmp.deleteOnExit();
+                        created.add(natural);
+                        if(o.suffix.equals("_NATURAL"))renderStatus=(j.fullRender?"RAW integral":"RAW 2x2")+", "+rendered.getWidth()+"x"+rendered.getHeight();
+                        developLog.append(o.name).append(':').append(o.log).append(";exif=").append(exif).append(";ms=").append(BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-t0)).append(" | ");
+                    }catch(Exception|OutOfMemoryError ex){
+                        if(natural!=null)try{cr.delete(natural,null,null);}catch(Exception ignored){}
+                        developLog.append(o.name).append(":falhou ").append(ex.getMessage()).append(" | ");
+                        if(o.suffix.equals("_NATURAL"))renderStatus="indisponível: "+ex.getMessage();
+                    }
+                    finally{heap=Math.max(heap,heapNow());if(rendered!=null)rendered.recycle();}
+                }
             }
             long developNs=SystemClock.elapsedRealtimeNanos()-develop0;
             raw.bytes=null;
@@ -925,6 +974,7 @@ public class MainActivity extends Activity {
                 +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-j.startNs)
                 +"\nprocess_heap_peak_mb="+(heap>>20)+"\nprocess_priority=default\nprocess_cpu_ms="+BurstTiming.ms(Debug.threadCpuTimeNanos()-cpu0)
                 +"\nthermal_status_start="+thermal0+"\nthermal_status_end="+(pm==null?-1:pm.getCurrentThermalStatus())+"\n"
+                +"develop_version=0.1.10\ndevelop_compare="+j.compare+"\ndevelop="+developLog+"\n"
                 +resultInfo(ref.result)+j.caps;
             try(OutputStream out=requireStream(cr,meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);cr.update(u,v,null,null);}

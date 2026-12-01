@@ -126,3 +126,15 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - `RENO_20261201_095811_572`: `point=0.418,0.451`, 0,412 D.
 - Nas duas, o refinamento por contraste ficou plano (±3 %) e escolheu a posição do AF nativo. Com o celular na mão, o AF nativo com região faz quase todo o trabalho.
 - A fila da 0.1.8: a terceira Max seguida esperou 198 s atrás da fusão lenta (190 s) e fundiu em 31 s. A lentidão foi da segunda tarefa, não da fila. A 0.1.9 registra CPU e temperatura para a próxima vez.
+
+## 14. X8 Ultra (régua) contra o Reno, mesma cena (01/12/2026 10:02)
+- **DNG do X8:** `IMG20261201100214.dng` (recebido por OPPO Share). Bayer GRBG de 16 bits já normalizado pela OPPO, LJ92 em blocos de 256, ISO 640, 1/100 s, f/2,1, 70 mm equivalentes. Decodificado no PC com um decodificador próprio.
+- **Revelação mínima idêntica** para X8 RAW, Reno MAX.dng e Reno ORIGINAL.dng (Bayer 2×2, WB do DNG, sem nitidez nem redução de ruído; o X8 ampliado 1,17× para a escala do Reno).
+  - **Ruído relativo na parede lisa:** Reno MAX 0,85 %, X8 1,39 %, Reno ORIGINAL 4,23 %. A fusão de 16 quadros deixa o MAX.dng com menos ruído que o RAW do X8 nesta cena.
+  - **Detalhe** (alta frequência no rótulo da Colgate): X8 9,0, Reno ORIGINAL 8,1 (inclui ruído), Reno MAX 6,7.
+  - Visualmente, o X8 tem textura de papel, folhas e letras pequenas mais definidas. O MAX é limpo e legível, mas mais macio.
+- **Hipóteses para a diferença de detalhe**, a testar uma por vez:
+  - Óptica e sensor da tele do Reno (f/2,8, sensor menor).
+  - O motor Precisão interpola os quadros com subpixel bilinear, o que amacia.
+  - O RAW do X8 já vem processado pela OPPO.
+- **Próximo teste barato:** Clássico contra Precisão na mesma cena (o Clássico usa deslocamentos inteiros, sem interpolação).

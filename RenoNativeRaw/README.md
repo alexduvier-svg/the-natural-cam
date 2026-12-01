@@ -74,3 +74,17 @@ Pacote `br.com.duvier.renonativeraw.natural19`, versionCode 10. **A imagem não 
 - **Faixas de informação** (ISO/tempo/foco, foco, "Processando N") agora ficam presas ao visor 4:3, não às bordas da área livre.
 - **Processamento em segundo plano com prioridade normal** (era baixa). A ficha registra `process_cpu_ms`, `thermal_status_start` e `thermal_status_end`, para explicar fusões lentas. Na 0.1.8, a segunda Max seguida levou 190 s de fusão, contra 33 s da primeira.
 - Teste sintético novo: `TapFocusTest` (17 verificações: orientações 0/90/180/270, região dentro do sensor, ROI da prévia, a pontuação no centro igual à antiga bit a bit e um padrão nítido fora do centro visto só pela ROI tocada).
+
+## 0.1.10 — revelação NATURAL nova (sombreamento, realces, curva) e EXIF
+Pacote `br.com.duvier.renonativeraw.natural110`, versionCode 11. **Muda só o NATURAL.jpg** (revelação de 12 MP). Captura, fusão, MAX.dng, ORIGINAL e a opção de 3 MP ficam como na 0.1.9.
+- **D4 – sombreamento da lente:** aplica o mapa de sombreamento da própria câmera (17×17 por canal, o mesmo que vai no DNG como GainMap). Interpolação bilinear, tabela a cada 8 pixels, aplicada antes do balanço de branco. Os cantos deixam de escurecer e a dominante de cor nas bordas é corrigida.
+- **D2 – realces:** quando algum canal passa de 90 % da própria saturação, os três canais são levados juntos ao menor nível de saturação, numa transição suave até 98 %. O branco estourado sai neutro, não magenta. Cores abaixo de 90 % da saturação não mudam e nenhuma cor é criada.
+- **M4 – curva:** a mesma família de curva suave da 0.1.9 (`f(x)=a·x/(1+(a−1)·x)`), com a=1,6 em vez de 1,1. Preto e branco ficam no lugar, os meios-tons sobem cerca de +0,5 EV e os realces são comprimidos em vez de cortados. É aplicada como razão de luminância, sem mexer na saturação. Não há nitidez nem saturação extra.
+- **M5 – EXIF no NATURAL:**
+  - Data, fabricante e modelo, ISO, tempo, abertura, focal e focal 35 mm equivalente (multiplicada pelo zoom do recorte).
+  - Orientação 1 e software com a versão da revelação.
+- **Comparar** (em Ajustes): cada Max grava também `_NAT_A_0.1.9`, `_NAT_B_sombra` e `_NAT_C_sombra_realce`, a partir da mesma fusão, para isolar o efeito de cada passo. O `_NATURAL` é a revelação completa.
+- **Ficha:** `develop_version`, `develop_compare` e `develop=` com, por variante, o mapa usado, os ganhos mínimo e máximo, os pixels magenta claros, o G no centro e no canto, o EXIF e o tempo.
+- **Prova antes do aparelho:**
+  - `DevelopTest` (1056 verificações): campo plano com vinheta corrigido nas quatro CFA; canal vermelho do mapa usado no vermelho; branco estourado magenta na 0.1.9 e neutro na 0.1.10; vermelho claro não estourado intacto; curva monotônica com 0→0 e 1→1. Os 1444 testes antigos do Bayer passam sem mudança: com tudo desligado, o resultado é o da 0.1.9.
+  - No PC, o mesmo `BayerRows`, rodando sobre o MAX.dng real de 01/12 09:46 (mapa do GainMap do DNG, matriz estimada da ForwardMatrix): cantos de 0,91 para cerca de 1,1 do centro e parede de 142 para 171 no sRGB (o JPEG da OPPO dá 174).
