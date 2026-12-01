@@ -115,6 +115,31 @@ final class BurstFusion {
     }
 
     // 0.1.3: same CFA phase, fractional global translation and blockwise motion gating.
+    /**
+     * 0.1.14 "Detalhe": tile merge (TileMerge, written from Hasinoff et al. 2016). Same reference choice as the
+     * other engines (sharpest frame with the exposure of frame 0); frames with another exposure are skipped.
+     * Output 16-bit x64 like the others; meanSamples = effective number of averaged frames.
+     */
+    static Result fuseTile(List<Frame> frames,CameraCharacteristics chars,double[] noise,TileMerge.Params p)throws IOException{
+        if(frames.isEmpty())throw new IOException("Sem quadros.");
+        Integer cfaArr=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+        if(cfaArr==null||cfaArr<0||cfaArr>3||noise==null)return fusePrecision(frames,chars);
+        int[] cfa=new int[][]{{0,1,1,2},{1,0,2,1},{1,2,0,1},{2,1,1,0}}[cfaArr];
+        Frame ref=frames.get(0);
+        for(Frame f:frames)if(f.sharp>ref.sharp&&exposureMatches(frames.get(0),f))ref=f;
+        int n=frames.size(),w=ref.width,h=ref.height,refIndex=frames.indexOf(ref);
+        boolean[] use=new boolean[n];Result r=new Result();r.reference=ref;
+        StringBuilder log=new StringBuilder("motor=detalhe_blocos;referencia="+ref.index+";");
+        for(int z=0;z<n;z++){Frame f=frames.get(z);use[z]=f==ref||(f.width==w&&f.height==h&&exposureMatches(ref,f));if(use[z])r.accepted.add(f.index);else log.append(f.index).append(":rejeitado(meta);");}
+        float[] black=black(ref,chars);float bl=(black[0]+black[1]+black[2]+black[3])/4;
+        Integer wl=ref.result.get(CaptureResult.SENSOR_DYNAMIC_WHITE_LEVEL);if(wl==null)wl=chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL);
+        float white=wl==null?1023:wl;
+        TileMerge.Frames src=z->{byte[] b=readBytes(frames.get(z).raw);char[] c=new char[w*h];for(int i=0;i<c.length;i++)c[i]=(char)((b[2*i]&255)|((b[2*i+1]&255)<<8));return c;};
+        double[] eff=new double[1];
+        r.bytes=TileMerge.merge(src,n,w,h,cfa,bl,white,noise,refIndex,use,p,log,eff);
+        r.used=r.accepted.size();r.meanSamples=Math.max(1,eff[0]);r.log=log.toString();
+        return r;
+    }
     static Result fusePrecision(List<Frame> frames,CameraCharacteristics chars)throws IOException{
         if(frames.isEmpty())throw new IOException("Sem quadros.");
         Integer cfa=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);

@@ -132,3 +132,16 @@ Pacote `br.com.duvier.renonativeraw.natural113`, versionCode 14. A imagem só mu
 - **Ajustes → "Lab: quadros sim/não"** (padrão não): cada Max grava também os 16 quadros RAW, cada um como DNG com os próprios metadados (`DngCreator`), em `Download/RenoNativeRaw/lab` (fora da galeria, cerca de 400 MB por Max). Servem para desenvolver e provar no PC a fusão nova com dados reais. A ficha registra `lab_quadros`.
 - **Perfil de ruído:** `SENSOR_NOISE_PROFILE` vem na ordem do mosaico (B, G, G, R nesta tele). Agora o par de cada cor é escolhido pela posição dela no CFA, como faz o `DngCreator`. Na 0.1.12, R e B estavam trocados no DNG e na limpeza do RAW.
 - **Ajustes:** o painel abre por cima do visor, com rolagem, e o visor não encolhe mais.
+
+## 0.1.14 — motor "Detalhe" (fusão por blocos) como padrão; MAX.dng sem limpeza por padrão
+Pacote `br.com.duvier.renonativeraw.natural114`, versionCode 15.
+- **Ajustes → motor "Detalhe / Precisão / Clássico"** (padrão: Detalhe). O Detalhe usa `TileMerge`, escrito do zero a partir de Hasinoff et al., SIGGRAPH Asia 2016:
+  - Alinhamento em cinza de meia resolução, com busca global e refinamento por bloco, sempre em pixels inteiros (2 px do sensor). Nenhum quadro é interpolado.
+  - Fusão por cor do mosaico em blocos 16×16 com sobreposição, encolhendo cada quadro para a referência por frequência onde ele difere mais do que o ruído explica.
+  - Mesma escolha de referência dos outros motores; quadros com outra exposição ficam de fora.
+- **Memória:** a fusão trabalha em etapas. Alinha um quadro por vez e depois junta uma cor do mosaico por vez, lendo do cache só aquele plano em 16 bits. São cerca de 100 MB, e não os 400 MB dos 16 quadros inteiros. No PC, o resultado é igual ao da versão com tudo na memória (diferença máxima de 1/65535).
+- **N efetivo:** a fusão calcula quantos quadros, de fato, entraram na média (7,4 de 16 no cacto). O perfil de ruído do MAX.dng usa esse número, para o Lightroom saber quanto ruído sobrou.
+- **Prova com quadros reais** (cacto, boa luz, demosaico do app em resolução total): a textura de baixo contraste fica 0,99 · 1,40 contra 0,46 · 0,81 do Precisão, e o ruído fica na metade do quadro único. Detalhes no briefing, seção 21, e em `docs/lab/fusao_cacto_quadro_max_nova.png`.
+- **"DNG: sem limpeza" passa a ser o padrão:** o MAX.dng sai com a textura e um pouco de grão, e a limpeza fica com o Lightroom (decisão do Duvier). A limpeza leve continua disponível em Ajustes.
+- **Ficha:** `engine=detalhe_blocos` e `raw_alignment=motor=detalhe_blocos;referencia;...;n_efetivo`.
+- **Testes:** `TileMergeTest` (270 verificações) na CI. O tempo no celular ainda não foi medido (no PC são 16–18 s para 16 quadros).

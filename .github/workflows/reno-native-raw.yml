@@ -49,16 +49,18 @@ jobs:
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.DngWriterTest
           javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/BayerDenoise.java RenoNativeRaw/tests/BayerDenoiseTest.java
           java -cp /tmp/reno-tests br.com.duvier.renonativeraw.BayerDenoiseTest
+          javac -d /tmp/reno-tests RenoNativeRaw/app/src/main/java/br/com/duvier/renonativeraw/TileMerge.java RenoNativeRaw/tests/TileMergeTest.java
+          java -cp /tmp/reno-tests br.com.duvier.renonativeraw.TileMergeTest
       - run: bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleRelease lintRelease
       - name: Verify signed APK
         run: |
           APK=RenoNativeRaw/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
-          cp "$APK" RenoNativeRaw-0.1.13-teste.apk
-          sha256sum RenoNativeRaw-0.1.13-teste.apk > SHA256SUMS.txt
+          cp "$APK" RenoNativeRaw-0.1.14-teste.apk
+          sha256sum RenoNativeRaw-0.1.14-teste.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RenoNativeRaw-0.1.13-teste
+          name: RenoNativeRaw-0.1.14-teste
           path: |
-            RenoNativeRaw-0.1.13-teste.apk
+            RenoNativeRaw-0.1.14-teste.apk
             SHA256SUMS.txt

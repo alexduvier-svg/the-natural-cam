@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
-    static final String VERSION = "0.1.13-teste";
+    static final String VERSION = "0.1.14-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
     private int captureOrientation;
     private Button engineButton, renderButton, settingsButton, compareButton, sharpenButton, noiseButton;
     private boolean compareDevelop, vividColor, labFrames;
+    // 0.1.14: 0 = Detalhe (tile merge, default), 1 = Precisão, 2 = Clássico.
+    private int engine;
     private Button labButton;
     private ScrollView settingsScroll;
     private int sharpenLevel, dngCleanLevel;
@@ -67,7 +69,7 @@ public class MainActivity extends Activity {
     private static volatile java.lang.ref.WeakReference<MainActivity> current=new java.lang.ref.WeakReference<>(null);
     private boolean gateHeld;
     static final class Job{
-        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare,vivid,lab;int nr,sharpen,dngClean;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
+        String name,scanReport,captureReport,caps;boolean precision,fullRender,compare,vivid,lab,tile;int nr,sharpen,dngClean;long wallMs;int orientation,exif,goal,w,h,queueAtHandoff;float ratio;
         CameraCharacteristics chars;File dir;long startNs,handoffNs;long[] ts;File[] raws,jpegs;TotalCaptureResult[] results;
     }
     private static synchronized Handler processor(){
@@ -135,7 +137,7 @@ public class MainActivity extends Activity {
         prefs=getSharedPreferences("reno",MODE_PRIVATE);
         burstIndex=Math.max(0,Math.min(burstOptions.length-1,prefs.getInt("burst",0)));
         zoomIndex=Math.max(0,Math.min(ratios.length-1,prefs.getInt("zoom",0)));ratio=ratios[zoomIndex];
-        precision=prefs.getBoolean("precision",true);fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);labFrames=prefs.getBoolean("lab",false);sharpenLevel=prefs.getInt("sharpenLevel",Finish.SHARP_NORMAL);vividColor=prefs.getBoolean("vivid",true);dngCleanLevel=prefs.getInt("dngClean",BayerDenoise.LIGHT);noiseLevel=prefs.getInt("noise",Finish.NR_LIGHT);
+        engine=Math.max(0,Math.min(2,prefs.getInt("engine",0)));precision=engine!=2;fullRender=prefs.getBoolean("full",true);compareDevelop=prefs.getBoolean("compare",false);labFrames=prefs.getBoolean("lab",false);sharpenLevel=prefs.getInt("sharpenLevel",Finish.SHARP_NORMAL);vividColor=prefs.getBoolean("vivid",true);dngCleanLevel=prefs.getInt("dngClean",BayerDenoise.OFF);noiseLevel=prefs.getInt("noise",Finish.NR_LIGHT);
         if(GATE.inUse()==0)cleanOrphans();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff000000);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(10)+bars.left,dp(4)+bars.top,dp(10)+bars.right,dp(8)+bars.bottom);return insets;});
@@ -173,7 +175,7 @@ public class MainActivity extends Activity {
         wbButton=button(r2,"WB Auto",()->post(this::toggleWb));
         settingsPanel.addView(r2);
         LinearLayout r3=new LinearLayout(this);
-        engineButton=button(r3,precision?"Precisão":"Clássico",()->post(()->{if(busy||waitingAf)return;precision=!precision;prefs.edit().putBoolean("precision",precision).apply();runOnUiThread(()->engineButton.setText(precision?"Precisão":"Clássico"));message(precision?"Max: fusão adaptativa + revelação RAW.":"Max: motor original 0.1.2 (sem NATURAL; Comparar não se aplica).");}));
+        engineButton=button(r3,engineLabel(),()->post(()->{if(busy||waitingAf)return;engine=(engine+1)%3;precision=engine!=2;prefs.edit().putInt("engine",engine).apply();runOnUiThread(()->engineButton.setText(engineLabel()));message(engine==0?"Max Detalhe: fusão por blocos, mantém a textura (padrão).":engine==1?"Max Precisão: fusão 0.1.12 (mais lisa).":"Max Clássico: motor 0.1.2 (sem NATURAL; Comparar não se aplica).");}));
         renderButton=button(r3,fullRender?"12 MP":"3 MP",()->post(()->{if(busy||waitingAf)return;fullRender=!fullRender;prefs.edit().putBoolean("full",fullRender).apply();runOnUiThread(()->renderButton.setText(fullRender?"12 MP":"3 MP"));}));
         LinearLayout r6=new LinearLayout(this);
         compareButton=button(r6,compareDevelop?"Comparar: sim":"Comparar: não",()->post(()->{compareDevelop=!compareDevelop;prefs.edit().putBoolean("compare",compareDevelop).apply();runOnUiThread(()->compareButton.setText(compareDevelop?"Comparar: sim":"Comparar: não"));message(compareDevelop?(precision?"Comparar: cada Max em Precisão grava também A (revelação 0.1.9) e B (0.1.10 sem acabamento).":"Comparar só funciona em Precisão: o Clássico não revela NATURAL."):"Comparar desligado: só o NATURAL.");}));
@@ -273,6 +275,7 @@ public class MainActivity extends Activity {
         if(manualMode)startContrast();else startFocus(false);
     }
     private String sharpenLabel(){return sharpenLevel==Finish.SHARP_STRONG?"Nitidez: forte":sharpenLevel==Finish.SHARP_NORMAL?"Nitidez: sim":"Nitidez: não";}
+    private String engineLabel(){return engine==0?"Detalhe":engine==1?"Precisão":"Clássico";}
     private String labLabel(){return labFrames?"Lab: quadros sim":"Lab: quadros não";}
     private String colorLabel(){return vividColor?"Cor: OPPO":"Cor: natural";}
     private String dngLabel(){return dngCleanLevel==BayerDenoise.LIGHT?"DNG: limpeza leve":"DNG: sem limpeza";}
@@ -852,7 +855,7 @@ public class MainActivity extends Activity {
             burstWrittenNs=SystemClock.elapsedRealtimeNanos();burstActive=false;
             stopWriter();pool.clear();pool=null;
             Job j=new Job();int n=burstGoal;
-            j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
+            j.name=burstName;j.scanReport=scanReport+";point="+focusPoint();j.precision=precision;j.tile=engine==0;j.fullRender=fullRender;j.orientation=captureOrientation;j.exif=exifOrientation();
             j.compare=compareDevelop;j.lab=labFrames;j.nr=noiseLevel;j.sharpen=sharpenLevel;j.vivid=vividColor;j.dngClean=dngCleanLevel;j.wallMs=System.currentTimeMillis();j.goal=n;j.w=rawReader.getWidth();j.h=rawReader.getHeight();j.ratio=ratio;j.chars=chars;j.caps=captureCaps;j.startNs=burstStartNs;
             j.ts=new long[n];j.raws=new File[n];j.jpegs=new File[n];j.results=burstResults.clone();
             for(int i=0;i<n;i++){j.ts[i]=matcher.timestamp(i);j.raws[i]=new File(burstDir,j.ts[i]+".raw");j.jpegs[i]=matcher.wantsJpeg(i)?new File(burstDir,j.ts[i]+".jpg"):null;}
@@ -991,7 +994,12 @@ public class MainActivity extends Activity {
             for(int i=0;i<j.goal;i++)frames.add(BurstFusion.load(i,j.raws[i],j.jpegs[i],j.w,j.h,j.results[i]));
             long loadNs=SystemClock.elapsedRealtimeNanos()-start;heap=Math.max(heap,heapNow());
             long fuse0=SystemClock.elapsedRealtimeNanos();
-            BurstFusion.Result raw=j.precision?BurstFusion.fusePrecision(frames,chars):BurstFusion.fuseRaw(frames,chars);
+            BurstFusion.Result raw;
+            if(j.tile){
+                Integer cfaKey=chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT);
+                int[] cfaArr=cfaKey==null||cfaKey<0||cfaKey>3?null:new int[][]{{0,1,1,2},{1,0,2,1},{1,2,0,1},{2,1,1,0}}[cfaKey];
+                raw=BurstFusion.fuseTile(frames,chars,noiseProfile(frames.get(0).result,cfaArr),new TileMerge.Params());
+            }else raw=j.precision?BurstFusion.fusePrecision(frames,chars):BurstFusion.fuseRaw(frames,chars);
             long fuseNs=SystemClock.elapsedRealtimeNanos()-fuse0;heap=Math.max(heap,heapNow());
             BurstFusion.Frame ref=raw.reference;
             // ORIGINAL.dng stays the fusion reference (pixel-comparable with MAX); ORIGINAL.jpg comes from the
@@ -1068,7 +1076,7 @@ public class MainActivity extends Activity {
             }
             if(jpeg.bitmap!=null)jpeg.bitmap.recycle();
             Uri meta=createFile(cr,j.name+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+j.goal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+j.orientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+j.scanReport+"\nengine="+(j.precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n"
+            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+j.goal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+j.orientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+j.scanReport+"\nengine="+(j.tile?"detalhe_blocos":j.precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n"
                 +"app_version="+VERSION+"\noriginal_dng_frame="+ref.index+"\noriginal_jpeg_frame="+jpegFrame.index+"\njpeg_frames="+(j.precision?"0":"todos")+"\njpeg_real="+jpegDims(jpegFrame.jpeg)+"\n"
                 +j.captureReport
                 +"processing=segundo_plano\nqueue_at_handoff="+j.queueAtHandoff+"\nt_queue_wait_ms="+BurstTiming.ms(start-j.handoffNs)

@@ -99,68 +99,95 @@ final class TileMerge {
     static final float[] WIN=new float[TILE];
     static{for(int n=0;n<TILE;n++)WIN[n]=(float)(.5-.5*Math.cos(2*Math.PI*(n+.5)/TILE));}
 
-    /**
-     * Merges one CFA plane. planes[z] are normalized plane images (pw x ph), offsets[z] the per-tile alignment of
-     * frame z (grey pixels = plane pixels), tiles of size alignTile. noise S,O for one frame on a [0,1] signal.
-     */
+    /** Source of whole frames (sensor-scale 16-bit Bayer); on the phone each call reads the frame from its file. */
+    interface Frames{char[] raw(int z)throws java.io.IOException;}
+
+    /** Float planes (tests): quantized to 16-bit with scale 60000 so the same code path is used. */
     static float[] mergePlane(float[][] planes,int ref,int pw,int ph,int[][][] offsets,int alignTile,double S,double O,double c){
+        char[][] q=new char[planes.length][];
+        for(int z=0;z<planes.length;z++){q[z]=new char[pw*ph];for(int i=0;i<pw*ph;i++)q[z][i]=(char)Math.max(0,Math.min(65535,Math.round(planes[z][i]*60000)));}
+        return mergePlane(q,0,60000,ref,pw,ph,offsets,alignTile,S,O,c,null);
+    }
+    /**
+     * Merges one CFA plane. planes[z] are 16-bit plane images (value = black + signal*scale), offsets[z] the per-tile
+     * alignment of frame z (grey pixels = plane pixels). noise S,O for one frame on a [0,1] signal. Returns the
+     * normalized merged plane. stats (may be null): [sum of noise-variance ratio, count] to estimate the effective
+     * number of averaged frames (the merge keeps the reference where frames disagree, so it is below N).
+     */
+    static float[] mergePlane(char[][] planes,float black,float scale,int ref,int pw,int ph,int[][][] offsets,int alignTile,double S,double O,double c,double[] stats){
         float[] acc=new float[pw*ph],wsum=new float[pw*ph];
         float[] rr=new float[TILE*TILE],ri=new float[TILE*TILE],ar=new float[TILE*TILE],ai=new float[TILE*TILE],mr=new float[TILE*TILE],mi=new float[TILE*TILE];
+        float[] wref=new float[TILE*TILE],wsq=new float[TILE*TILE];
         double win2=0;for(int y=0;y<TILE;y++)for(int x=0;x<TILE;x++){double v=WIN[y]*WIN[x];win2+=v*v;}
-        int atx=(pw+alignTile-1)/alignTile;int n=planes.length;
-        float[] refP=planes[ref];
+        int atx=(pw+alignTile-1)/alignTile;int n=planes.length;float inv=1f/scale;
+        char[] refP=planes[ref];
+        int used=1;for(int z=0;z<n;z++)if(z!=ref&&offsets[z]!=null)used++;
         for(int y0=-STEP;y0<ph;y0+=STEP)for(int x0=-STEP;x0<pw;x0+=STEP){
-            // Reference tile (reflected at borders), its mean and its spectrum.
             double mean=0;
-            for(int y=0;y<TILE;y++)for(int x=0;x<TILE;x++){float v=at(refP,pw,ph,y0+y,x0+x);mean+=v;rr[y*TILE+x]=v*WIN[y]*WIN[x];ri[y*TILE+x]=0;}
+            for(int y=0;y<TILE;y++)for(int x=0;x<TILE;x++){float v=(at(refP,pw,ph,y0+y,x0+x)-black)*inv;mean+=v;rr[y*TILE+x]=v*WIN[y]*WIN[x];ri[y*TILE+x]=0;}
             mean/=TILE*TILE;
             fft2(rr,ri,false);
             double sigma2=Math.max(1e-12,S*Math.max(0,mean)+O)*win2,cs=c*sigma2;
             System.arraycopy(rr,0,mr,0,rr.length);System.arraycopy(ri,0,mi,0,ri.length);
+            java.util.Arrays.fill(wref,1f);java.util.Arrays.fill(wsq,0f);
             int cy=Math.max(0,Math.min(ph-1,y0+TILE/2)),cx=Math.max(0,Math.min(pw-1,x0+TILE/2));
             int tIndex=(cy/alignTile)*atx+(cx/alignTile);
             for(int z=0;z<n;z++){if(z==ref||offsets[z]==null)continue;
-                int dy=offsets[z][tIndex][0],dx=offsets[z][tIndex][1];float[] P=planes[z];
-                for(int y=0;y<TILE;y++)for(int x=0;x<TILE;x++){ar[y*TILE+x]=at(P,pw,ph,y0+y+dy,x0+x+dx)*WIN[y]*WIN[x];ai[y*TILE+x]=0;}
+                int dy=offsets[z][tIndex][0],dx=offsets[z][tIndex][1];char[] P=planes[z];
+                for(int y=0;y<TILE;y++)for(int x=0;x<TILE;x++){ar[y*TILE+x]=(at(P,pw,ph,y0+y+dy,x0+x+dx)-black)*inv*WIN[y]*WIN[x];ai[y*TILE+x]=0;}
                 fft2(ar,ai,false);
                 for(int k=0;k<TILE*TILE;k++){
                     float dr=rr[k]-ar[k],di=ri[k]-ai[k];double d2=dr*dr+di*di;float A=(float)(d2/(d2+cs));
                     mr[k]+=ar[k]+A*dr;mi[k]+=ai[k]+A*di;
+                    wref[k]+=A;wsq[k]+=(1-A)*(1-A);
                 }
             }
-            int used=1;for(int z=0;z<n;z++)if(z!=ref&&offsets[z]!=null)used++;
+            if(stats!=null){double r=0;for(int k=0;k<TILE*TILE;k++)r+=(wref[k]*wref[k]+wsq[k])/((double)used*used);stats[0]+=r/(TILE*TILE);stats[1]++;}
             for(int k=0;k<TILE*TILE;k++){mr[k]/=used;mi[k]/=used;}
             fft2(mr,mi,true);
             for(int y=0;y<TILE;y++){int yy=y0+y;if(yy<0||yy>=ph)continue;
                 for(int x=0;x<TILE;x++){int xx=x0+x;if(xx<0||xx>=pw)continue;
                     acc[yy*pw+xx]+=mr[y*TILE+x];wsum[yy*pw+xx]+=WIN[y]*WIN[x];}}
         }
-        for(int i=0;i<acc.length;i++)acc[i]=wsum[i]>1e-6f?acc[i]/wsum[i]:refP[i];
+        for(int i=0;i<acc.length;i++)acc[i]=wsum[i]>1e-6f?acc[i]/wsum[i]:(refP[i]-black)*inv;
         return acc;
     }
-    private static float at(float[] p,int w,int h,int y,int x){y=y<0?-y:y>=h?2*h-2-y:y;x=x<0?-x:x>=w?2*w-2-x:x;y=Math.max(0,Math.min(h-1,y));x=Math.max(0,Math.min(w-1,x));return p[y*w+x];}
+    private static char at(char[] p,int w,int h,int y,int x){y=y<0?-y:y>=h?2*h-2-y:y;x=x<0?-x:x>=w?2*w-2-x:x;y=Math.max(0,Math.min(h-1,y));x=Math.max(0,Math.min(w-1,x));return p[y*w+x];}
 
-    /**
-     * Full merge of 16-bit Bayer frames (sensor scale). Returns the merged mosaic as 16-bit little-endian bytes in
-     * the x64 scale used by the DNG writer (black*64 .. white*64). noise: S,O per color R,G,B for one frame.
-     */
+    static char[] plane(char[] f,int w,int h,int pos){int gw=w/2,gh=h/2,oy=pos/2,ox=pos%2;char[] pl=new char[gw*gh];for(int y=0;y<gh;y++){int r=(2*y+oy)*w+ox;for(int x=0;x<gw;x++)pl[y*gw+x]=f[r+2*x];}return pl;}
+
+    /** Whole frames in memory (PC lab). */
     static byte[] merge(char[][] frames,int w,int h,int[] cfa,float black,float white,double[] noise,int ref,Params p,StringBuilder log){
-        int n=frames.length,gw=w/2,gh=h/2;
-        float[][] grey=new float[n][];for(int z=0;z<n;z++)grey[z]=grey(frames[z],w,h,black,white);
+        try{return merge(z->frames[z],frames.length,w,h,cfa,black,white,noise,ref,null,p,log,null);}catch(java.io.IOException e){throw new IllegalStateException(e);}
+    }
+    /**
+     * Streaming merge (phone): alignment one frame at a time against the reference grey, then one CFA plane at a
+     * time with only that plane of every frame in memory (16-bit), so the peak is about n*w*h/2 bytes instead of
+     * n*w*h*2. use[z]=false skips a frame (e.g. exposure mismatch). Output: 16-bit little-endian mosaic in the x64
+     * scale. out[0] (if given) receives the effective number of averaged frames.
+     */
+    static byte[] merge(Frames src,int n,int w,int h,int[] cfa,float black,float white,double[] noise,int ref,boolean[] use,Params p,StringBuilder log,double[] effective)throws java.io.IOException{
+        int gw=w/2,gh=h/2;
+        float[] refGrey=grey(src.raw(ref),w,h,black,white);
         int[][][] off=new int[n][][];int[] g=new int[2];
-        for(int z=0;z<n;z++){if(z==ref)continue;off[z]=align(grey[ref],grey[z],gw,gh,p,g);if(log!=null)log.append(z).append(':').append(g[0]*2).append(',').append(g[1]*2).append(';');}
-        grey=null;
-        float scale=white-black;byte[] out=new byte[w*h*2];
+        for(int z=0;z<n;z++){if(z==ref||(use!=null&&!use[z]))continue;
+            off[z]=align(refGrey,grey(src.raw(z),w,h,black,white),gw,gh,p,g);
+            if(log!=null)log.append(z).append(':').append(g[0]*2).append(',').append(g[1]*2).append(';');}
+        refGrey=null;
+        float scale=white-black;byte[] out=new byte[w*h*2];double[] stats=new double[2];
         for(int pos=0;pos<4;pos++){
             int oy=pos/2,ox=pos%2,col=cfa[pos];
-            float[][] planes=new float[n][gw*gh];
-            for(int z=0;z<n;z++){char[] f=frames[z];float[] pl=planes[z];for(int y=0;y<gh;y++){int r=(2*y+oy)*w+ox;for(int x=0;x<gw;x++)pl[y*gw+x]=(f[r+2*x]-black)/scale;}}
-            float[] m=mergePlane(planes,ref,gw,gh,off,p.alignTile,noise[2*col],noise[2*col+1],p.c);
+            char[][] planes=new char[n][];
+            for(int z=0;z<n;z++)if(z==ref||off[z]!=null)planes[z]=plane(src.raw(z),w,h,pos);
+            float[] m=mergePlane(planes,black,scale,ref,gw,gh,off,p.alignTile,noise[2*col],noise[2*col+1],p.c,stats);
+            planes=null;
             for(int y=0;y<gh;y++)for(int x=0;x<gw;x++){
                 int v=Math.round((m[y*gw+x]*scale+black)*SCALE16);v=Math.max(0,Math.min(65535,v));
                 int k=((2*y+oy)*w+2*x+ox)*2;out[k]=(byte)v;out[k+1]=(byte)(v>>>8);}
         }
-        if(log!=null)log.append(String.format(Locale.US,"c=%.1f;tile=%d",p.c,TILE));
+        double eff=stats[1]>0&&stats[0]>0?stats[1]/stats[0]:1;
+        if(effective!=null&&effective.length>0)effective[0]=eff;
+        if(log!=null)log.append(String.format(Locale.US,"c=%.1f;tile=%d;n_efetivo=%.2f",p.c,TILE,eff));
         return out;
     }
 }

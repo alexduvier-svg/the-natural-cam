@@ -236,3 +236,12 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - Tempo no celular: estimado bem acima dos 12 s atuais; medir.
   - Decidir com o Duvier se a nova vira o padrão, deixando a limpeza para o Lightroom ou para o JPEG.
   - Conferir se o perfil de ruído correto (0.1.13) muda a limpeza de cor do Lightroom ("manchas").
+
+## 22. 0.1.14 (01/12/2026)
+- **Feito (compilação, testes sintéticos, conferência no PC com quadros reais):**
+  - Motor "Detalhe" (`TileMerge`, em etapas) como padrão.
+  - "DNG: sem limpeza" como padrão.
+  - N efetivo no perfil de ruído do DNG.
+- **A conferir no aparelho:**
+  - Tempo da fusão (`t_fuse_ms`) e memória (`process_heap_peak_mb`).
+  - O Lightroom com o MAX.dng do Detalhe: textura, ruído e manchas, comparado com o ORIGINAL.dng.
