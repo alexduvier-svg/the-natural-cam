@@ -27,7 +27,18 @@ public class MainActivity extends Activity {
     private static final String ID = "4";
     private TextureView view;
     private TextView status, live, details;
-    private Button focus, shot, zoom, manual, ev;
+    private Button focus, shot, zoom, manual, ev, isoButton, timeButton, wbButton, loupeButton;
+    private LinearLayout fineRow;
+    private TextView focusValue;
+    private boolean wbLocked, loupe, manualExposureSupported;
+    private int isoChoice, timeChoice;
+    private final int[] isoOptions = {0,400,800,1600,3200,6400,12800};
+    private final int[] timeOptions = {0,10,30,60,100,125};
+    private int autoIso = 0;
+    private long autoNs = 0;
+    private long lastUiUpdate;
+    private float lastFocus = Float.NaN;
+    private int captureOrientation;
     private SeekBar distance;
     private HandlerThread thread;
     private Handler h;
@@ -38,7 +49,7 @@ public class MainActivity extends Activity {
     private Surface surface;
     private ImageReader rawReader, jpegReader;
     private boolean opening, withJpeg = true, busy, waitingAf, afTriggered, takeAfterFocus, locked, manualMode;
-    private float ratio = 1f, manualDiopters = .8f;
+    private float ratio = 1f, manualDiopters = .888f;
     private int evIndex, generation, afToken, captureToken;
     private String extensions = "";
     private Integer lensState;
@@ -54,25 +65,43 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
-        TextView title = label("RENO NATIVE RAW  •  0.1.0",18); root.addView(title);
+        root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
+        TextView title = label("RENO NATIVE RAW  •  0.1.1",18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
         view=new TextureView(this);
-        root.addView(view,new LinearLayout.LayoutParams(-1,0,1));
+        FrameLayout frame=new FrameLayout(this);
+        root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));
+        frame.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+        frame.addOnLayoutChangeListener((v,l,t,r,b2,ol,ot,or,ob)->{
+            int w=r-l, ht=b2-t;if(w<=0||ht<=0)return;
+            int vw=Math.min(w,Math.round(ht*0.75f)), vh=Math.min(ht,Math.round(vw*4f/3f));
+            FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)view.getLayoutParams();
+            if(p.width!=vw||p.height!=vh){p.width=vw;p.height=vh;view.setLayoutParams(p);}
+        });
         live=label("ISO —  |  Tempo —  |  Foco —",12); root.addView(live);
-        status=label("Inicializando…",14); root.addView(status);
+        status=label("Inicializando…",12); status.setMaxLines(3); root.addView(status);
         LinearLayout row = new LinearLayout(this);
         zoom=button(row,"3,5×",()->post(this::cycleZoom));
         ev=button(row,"EV 0",()->post(this::cycleEv));
         manual=button(row,"AF",()->post(this::toggleManual));
         root.addView(row);
-        distance=new SeekBar(this); distance.setMax(1000); distance.setProgress(320); distance.setVisibility(View.GONE); root.addView(distance);
+        LinearLayout exposure=new LinearLayout(this);
+        isoButton=button(exposure,"ISO Auto",()->post(this::cycleIso));
+        timeButton=button(exposure,"T Auto",()->post(this::cycleTime));
+        wbButton=button(exposure,"WB Auto",()->post(this::toggleWb));
+        root.addView(exposure);
+        fineRow=new LinearLayout(this);
+        button(fineRow,"− 0,02 D",()->post(()->adjustFocus(-.02f)));
+        focusValue=label("0,888 D",12);focusValue.setGravity(Gravity.CENTER);
+        fineRow.addView(focusValue,new LinearLayout.LayoutParams(0,-1,1));
+        button(fineRow,"+ 0,02 D",()->post(()->adjustFocus(.02f)));
+        fineRow.setVisibility(View.GONE);root.addView(fineRow);
+        distance=new SeekBar(this); distance.setMax(1000); distance.setProgress(355); distance.setVisibility(View.GONE); root.addView(distance);
         distance.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s,int p,boolean fromUser) {
                 if(fromUser) post(()->{ if(!manualMode||busy||preview==null)return;
                     Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
-                    manualDiopters=p/1000f*(max==null?0:max);
-                    try { preview.set(CaptureRequest.LENS_FOCUS_DISTANCE,manualDiopters); repeat(); }
-                    catch(Exception e){message("Foco manual: "+e.getMessage());}
+                    setManualFocus(p/1000f*(max==null?0:max));
                 });
             }
             public void onStartTrackingTouch(SeekBar s){}
@@ -80,9 +109,11 @@ public class MainActivity extends Activity {
         });
         LinearLayout bottom=new LinearLayout(this);
         focus=button(bottom,"◎ FOCAR",()->post(()->startFocus(false)));
+        loupeButton=button(bottom,"Lupa 1×",this::toggleLoupe);
         shot=button(bottom,"● FOTO",()->post(this::shutter));
         root.addView(bottom);
         setContentView(root);
+        root.requestApplyInsets();
         view.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
             public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int ht){requestOpen();}
             public void onSurfaceTextureSizeChanged(SurfaceTexture s,int w,int ht){}
@@ -126,6 +157,8 @@ public class MainActivity extends Activity {
             if(focals==null||focals.length==0||Math.abs(focals[0]-12.19f)>1f)throw new IllegalStateException("ID 4 não corresponde à tele de 12,19 mm.");
             int[] caps=chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
             if(caps==null||Arrays.stream(caps).noneMatch(x->x==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW))throw new IllegalStateException("RAW não anunciado em ID 4.");
+            manualExposureSupported=Arrays.stream(caps).anyMatch(x->x==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR)&&chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)!=null&&chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)!=null;
+            runOnUiThread(()->{isoButton.setEnabled(manualExposureSupported);timeButton.setEnabled(manualExposureSupported);wbButton.setEnabled(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)));});
             try{extensions=m.getCameraExtensionCharacteristics(ID).getSupportedExtensions().toString();}catch(Exception e){extensions="consulta falhou";}
             StreamConfigurationMap map=chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if(map==null)throw new IllegalStateException("Mapa de formatos indisponível.");
@@ -165,6 +198,8 @@ public class MainActivity extends Activity {
         b.set(CaptureRequest.CONTROL_MODE,CaptureRequest.CONTROL_MODE_AUTO);
         b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
         b.set(CaptureRequest.CONTROL_AWB_MODE,CaptureRequest.CONTROL_AWB_MODE_AUTO);
+        if(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))b.set(CaptureRequest.CONTROL_AWB_LOCK,wbLocked);
+        applyExposure(b);
         b.set(CaptureRequest.CONTROL_AF_MODE,manualMode?CaptureRequest.CONTROL_AF_MODE_OFF:CaptureRequest.CONTROL_AF_MODE_AUTO);
         b.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
         if(manualMode)b.set(CaptureRequest.LENS_FOCUS_DISTANCE,manualDiopters);
@@ -173,6 +208,57 @@ public class MainActivity extends Activity {
         Range<Integer> er=chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
         if(er!=null)b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,er.clamp(evIndex));
     }
+    private void applyExposure(CaptureRequest.Builder b){
+        if(!manualExposureSupported||(isoChoice==0&&timeChoice==0)){
+            b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
+            b.set(CaptureRequest.SENSOR_SENSITIVITY,null);
+            b.set(CaptureRequest.SENSOR_EXPOSURE_TIME,null);
+            b.set(CaptureRequest.SENSOR_FRAME_DURATION,null);
+            return;
+        }
+        Range<Integer> ir=chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+        Range<Long> tr=chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+        double target=(double)autoIso*autoNs;
+        int i=isoChoice==0?autoIso:isoOptions[isoChoice];
+        long ns=timeChoice==0?autoNs:Math.round(1e9/timeOptions[timeChoice]);
+        if(isoChoice==0&&target>0)i=(int)Math.min(Integer.MAX_VALUE,Math.round(target/ns));
+        if(timeChoice==0&&target>0)ns=Math.round(target/Math.max(1,i));
+        ns=tr.clamp(Math.min(ns,100000000L));i=ir.clamp(i);
+        b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_OFF);
+        b.set(CaptureRequest.SENSOR_SENSITIVITY,i);
+        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME,ns);
+        Long maxFrame=chars.get(CameraCharacteristics.SENSOR_INFO_MAX_FRAME_DURATION);
+        long frame=Math.max(33333333L,ns);
+        if(maxFrame!=null)frame=Math.min(frame,maxFrame);
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION,frame);
+    }
+    private void updateExposure(){
+        try{
+            apply(preview);repeat();
+            String i=isoChoice==0?"ISO Auto":"ISO "+isoOptions[isoChoice];
+            String t=timeChoice==0?"T Auto":"1/"+timeOptions[timeChoice];
+            runOnUiThread(()->{isoButton.setText(i);timeButton.setText(t);ev.setEnabled(isoChoice==0&&timeChoice==0);});
+            message(isoChoice==0&&timeChoice==0?"Exposição automática.":"Exposição manual: confira luz e ISO reais; pode escurecer.");
+        }catch(Exception e){message("Exposição: "+e.getMessage());}
+    }
+    private void cycleIso(){if(busy||waitingAf||preview==null||!manualExposureSupported)return;if(autoIso<=0||autoNs<=0){message("Aguarde medição automática.");return;}isoChoice=(isoChoice+1)%isoOptions.length;updateExposure();}
+    private void cycleTime(){if(busy||waitingAf||preview==null||!manualExposureSupported)return;if(autoIso<=0||autoNs<=0){message("Aguarde medição automática.");return;}timeChoice=(timeChoice+1)%timeOptions.length;updateExposure();}
+    private void toggleWb(){if(busy||waitingAf||preview==null)return;if(!Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))return;
+        wbLocked=!wbLocked;try{apply(preview);repeat();runOnUiThread(()->wbButton.setText(wbLocked?"WB fixo":"WB Auto"));}catch(Exception e){message("WB: "+e.getMessage());}}
+    private void setManualFocus(float d){
+        Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+        if(max==null||max<=0)return;manualDiopters=Math.max(0,Math.min(max,d));
+        try{preview.set(CaptureRequest.LENS_FOCUS_DISTANCE,manualDiopters);repeat();
+            final int p=Math.round(manualDiopters/max*1000);final String v=String.format(Locale.US,"%.3f D",manualDiopters);
+            runOnUiThread(()->{distance.setProgress(p);focusValue.setText(v);});}
+        catch(Exception e){message("MF: "+e.getMessage());}
+    }
+    private void adjustFocus(float delta){if(!manualMode||busy||preview==null)return;setManualFocus(manualDiopters+delta);}
+    private void toggleLoupe(){
+        loupe=!loupe;android.graphics.Matrix m=new android.graphics.Matrix();
+        if(loupe)m.setScale(2f,2f,view.getWidth()/2f,view.getHeight()/2f);
+        view.setTransform(m);loupeButton.setText(loupe?"Lupa 2×":"Lupa 1×");
+    }
     private void repeat()throws CameraAccessException{if(session!=null&&preview!=null)session.setRepeatingRequest(preview.build(),monitor,h);}
     private final CameraCaptureSession.CaptureCallback monitor=new CameraCaptureSession.CaptureCallback(){
         @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest request,TotalCaptureResult r){
@@ -180,9 +266,12 @@ public class MainActivity extends Activity {
             Integer af=r.get(CaptureResult.CONTROL_AF_STATE), iso=r.get(CaptureResult.SENSOR_SENSITIVITY);
             Long ns=r.get(CaptureResult.SENSOR_EXPOSURE_TIME);Float fd=r.get(CaptureResult.LENS_FOCUS_DISTANCE);
             lensState=r.get(CaptureResult.LENS_STATE);
+            if(fd!=null)lastFocus=fd;
+            Integer aeMode=r.get(CaptureResult.CONTROL_AE_MODE);
+            if(isoChoice==0&&timeChoice==0&&aeMode!=null&&aeMode==CaptureResult.CONTROL_AE_MODE_ON&&iso!=null&&ns!=null&&iso>0&&ns>0){autoIso=iso;autoNs=ns;}
             String a=af!=null&&af>=0&&af<states.length?states[af]:"—";
             String l="ISO "+iso+" | "+(ns!=null&&ns>0?String.format(Locale.US,"1/%.0f s",1e9/ns):"—")+" | "+(manualMode?"MF":a)+" | "+fd+" D";
-            runOnUiThread(()->live.setText(l));
+            long now=SystemClock.elapsedRealtime();if(now-lastUiUpdate>=150){lastUiUpdate=now;runOnUiThread(()->live.setText(l));}
             if(!waitingAf||!afTriggered||af==null)return;
             if(af==CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED){waitingAf=false;locked=true;message("Foco confirmado pela API.");if(takeAfterFocus)capture();}
             else if(af==CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED){waitingAf=false;locked=false;message("Foco não confirmado. Reposicione e tente novamente.");}
@@ -190,7 +279,7 @@ public class MainActivity extends Activity {
     };
     private void startFocus(boolean take){
         if(session==null||preview==null||busy)return;
-        if(manualMode){message("MF ativo: ajuste a barra e confirme visualmente.");return;}
+        if(manualMode){manualMode=false;apply(preview);runOnUiThread(()->{manual.setText("AF");distance.setVisibility(View.GONE);fineRow.setVisibility(View.GONE);});}
         int token=++afToken;waitingAf=false;locked=false;afTriggered=false;
         try{
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);session.capture(preview.build(),null,h);
@@ -210,7 +299,7 @@ public class MainActivity extends Activity {
         if(session==null||busy)return;
         if(waitingAf){takeAfterFocus=true;return;}
         if(manualMode){if(lensState!=null&&lensState==CaptureResult.LENS_STATE_MOVING){message("Lente em movimento. Aguarde e fotografe novamente.");return;}capture();}
-        else startFocus(true);
+        else if(locked)capture();else startFocus(true);
     }
     private void cycleZoom(){
         if(busy||waitingAf||preview==null)return;zoomIndex=(zoomIndex+1)%ratios.length;ratio=ratios[zoomIndex];locked=false;
@@ -228,8 +317,8 @@ public class MainActivity extends Activity {
         if(busy||waitingAf||preview==null)return;
         try{
             preview.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);session.capture(preview.build(),null,h);
-            manualMode=!manualMode;locked=false;apply(preview);repeat();
-            runOnUiThread(()->{manual.setText(manualMode?"MF":"AF");distance.setVisibility(manualMode?View.VISIBLE:View.GONE);});
+            manualMode=!manualMode;locked=false;if(manualMode){Float max=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);if(max!=null&&max>0)manualDiopters=Math.min(max,.888f);}apply(preview);repeat();if(manualMode)setManualFocus(manualDiopters);
+            runOnUiThread(()->{manual.setText(manualMode?"MF":"AF");distance.setVisibility(manualMode?View.VISIBLE:View.GONE);fineRow.setVisibility(manualMode?View.VISIBLE:View.GONE);});
             message(manualMode?"Ajuste a distância pela barra.":"AF automático selecionado.");
         }catch(Exception e){message("MF: "+e.getMessage());}
     }
@@ -240,7 +329,11 @@ public class MainActivity extends Activity {
         try{
             CaptureRequest.Builder b=camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(rawReader.getSurface());if(withJpeg)b.addTarget(jpegReader.getSurface());apply(b);
-            if(withJpeg){b.set(CaptureRequest.JPEG_QUALITY,(byte)100);b.set(CaptureRequest.JPEG_ORIENTATION,orientation());}
+            captureOrientation=orientation();
+            if(!manualMode&&locked&&!Float.isNaN(lastFocus)){b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF);b.set(CaptureRequest.LENS_FOCUS_DISTANCE,lastFocus);}
+            int[] nr=chars.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
+            if(withJpeg&&nr!=null&&Arrays.stream(nr).anyMatch(x->x==CaptureRequest.NOISE_REDUCTION_MODE_FAST))b.set(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_FAST);
+            if(withJpeg){b.set(CaptureRequest.JPEG_QUALITY,(byte)100);b.set(CaptureRequest.JPEG_ORIENTATION,captureOrientation);}
             message("Capturando "+(withJpeg?"DNG + JPEG":"DNG")+"…");
             session.capture(b.build(),new CameraCaptureSession.CaptureCallback(){
                 @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult r){if(token!=captureToken||!busy)return;stillResult=r;finishIfReady();}
@@ -250,7 +343,7 @@ public class MainActivity extends Activity {
         }catch(Exception e){failCapture("Captura: "+e.getMessage());}
     }
     private int orientation(){Integer n=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);return n==null?90:n;}
-    private int exifOrientation(){switch(orientation()){case 90:return 6;case 180:return 3;case 270:return 8;default:return 1;}}
+    private int exifOrientation(){switch(captureOrientation){case 90:return 6;case 180:return 3;case 270:return 8;default:return 1;}}
     private void receive(ImageReader r,boolean raw){
         Image im=null;
         try{im=r.acquireNextImage();if(im==null)return;if(!busy){im.close();return;}
@@ -268,7 +361,7 @@ public class MainActivity extends Activity {
             try(OutputStream out=requireStream(d);DngCreator dc=new DngCreator(chars,stillResult)){dc.setOrientation(exifOrientation());dc.writeImage(out,pendingRaw);}
             if(withJpeg){Uri j=createFile(name+".jpg","image/jpeg",true);created.add(j);try(OutputStream out=requireStream(j)){ByteBuffer buf=pendingJpeg.getPlanes()[0].getBuffer();byte[] bytes=new byte[buf.remaining()];buf.get(bytes);out.write(bytes);}}
             Uri meta=createFile(name+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\n";
+            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\niso_requested="+(isoChoice==0?"auto":isoOptions[isoChoice])+"\nshutter_requested="+(timeChoice==0?"auto":"1/"+timeOptions[timeChoice])+"\nwb_lock="+wbLocked+"\norientation="+captureOrientation+"\nfocus_calibration="+chars.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)+"\n";
             try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Salvo: "+name+" · Downloads/RenoNativeRaw (DNG e ficha)."+(withJpeg?" JPEG na galeria.":""));

@@ -10,3 +10,9 @@ Sem fusão, IA ou nitidez adicionada. JPEG é o arquivo da HAL, DNG é a saída 
 - Sem fallback silencioso à principal. Não há garantia de acesso funcional RAW, AF ou qualidade antes de testar no aparelho.
 - Compilação: `bash ClaraCam/gradlew -p RenoNativeRaw --no-daemon assembleDebug`.
 - Aceitação no aparelho: DNG abre em editor RAW, JPEG correspondente tem foco, ID e focal coerentes, 3 fotos consecutivas sem erro. Comparar com OPPO Stock na mesma posição e luz. Somente após isso investigar empilhamento.
+
+## 0.1.1
+- ISO e tempo selecionáveis; quando um deles está em Auto, estima o outro a partir da última medição AE, dentro dos limites reais. Tempo manual limitado a 1/10 s no máximo, podendo escurecer. Ambos em Auto voltam ao AE original.
+- MF inicial em 0,888 D (referência do teste, não universal); ajuste fino ±0,02 D. FOCAR volta ao AF. Lupa central de prévia 2× não altera arquivo. WB pode ser travado. JPEG solicita NR FAST se anunciado; DNG preservado.
+- Insets da interface e proporção 4:3 no visor; registra orientação e calibração. A orientação do DNG depende da interpretação da tag EXIF pelo leitor.
+- Ainda sem fusão RAW e sem denoise customizado; qualidade não testada no celular. Builds de debug podem ter assinaturas distintas; não remover app/dados automaticamente.
