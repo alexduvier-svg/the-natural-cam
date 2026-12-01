@@ -46,6 +46,8 @@ final class RawDevelopFull {
                 bitmap.setPixels(line,0,cw,0,yy,cw,1);
                 if(yy+1<ch){float[] tmp=prev;prev=mid;mid=next;next=tmp;src.greenRow(BayerRows.reflect(y+2,h),next);}
             }
+            // Only the JPEG is filtered; the original fused RAW buffer is untouched.
+            ChromaClean.apply(bitmap);
             Matrix rot=new Matrix();rot.postRotate(rotation);
             Bitmap out=Bitmap.createBitmap(bitmap,0,0,cw,ch,rot,true);
             if(out!=bitmap)bitmap.recycle();return out;
