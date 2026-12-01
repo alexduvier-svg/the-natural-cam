@@ -65,3 +65,24 @@ OPPO, sem magenta, sem fantasma, sem dominante.
 Compila; testes sintéticos antigos e novos passam; APK com versão, ID e SHA-256 informados;
 README e este briefing atualizados; relatório final separando compilação, teste sintético e o que
 depende de foto real.
+## 9. Estado após a 0.1.7 (01/12/2026)
+**Feito (compilação + testes sintéticos; sem teste físico ainda):** D1 (rajada única com cópia em memória e gravação em paralelo), D3 (JPEG com a proporção do RAW) e M7 (ficha completa). A fusão e a revelação não mudaram. Detalhes no README, seção 0.1.7.
+
+**Confirmado no aparelho com a 0.1.4 (fotos de 01/12):** o JPEG da HAL sai em 2304×4096 (16:9) enquanto o RAW é 4096×3072. A captura das 09:25 (Clássico, 16/16 aceitos) teve deslocamentos de até ~30 px entre quadros. O Duvier aprova a qualidade do RAW da 0.1.4, mas acha a captura lenta e o layout ruim para fotografar.
+
+**Decisões do Duvier para a 0.1.7:** JPEG só no quadro 0 no Precisão e em todos no Clássico; `ORIGINAL.dng` = referência da fusão; `ORIGINAL.jpg` = referência ou quadro 0; ID `natural17`.
+
+**A conferir na primeira ficha da 0.1.7:**
+- `capture_mode` (captureBurst ou sequencial).
+- `interval_mean_ms` perto de `expected_frame_ns`, e `slow_gaps`.
+- `t_capture_ms` contra os vários segundos da 0.1.6.
+- `jpeg_choice` e `jpeg_real`: o maior 4:3 pode ser menor que 9,4 MP.
+- `lens_shading_applied` e `lens_shading_map`: decidem se o D4 aplica o mapa ou se o RAW já vem corrigido.
+- `ois_modes`.
+- `pool_peak` e `heap_peak_mb`.
+
+**Falta:**
+- 0.1.8: D2, D4 (só se `lens_shading_applied` não for true) e M5.
+- 0.1.9: M1, M2 e M6.
+- Layout novo para fotografar: pedido do Duvier, em versão própria, sem mexer na imagem.
+- 0.2.0: M3 e M4.

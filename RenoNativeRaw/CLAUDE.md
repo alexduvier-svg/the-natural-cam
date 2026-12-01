@@ -5,7 +5,7 @@ App Android experimental, separado do Natural Cam, que captura RAW (DNG) pela Ca
 **teleobjetiva ID 4** do OPPO Reno16 Pro (CPH2863): 12,19 mm, f/2.8, RAW_SENSOR 4096×3072
 (saída binada de um sensor de 50 MP; a OPPO declara OIS de 2 eixos nessa lente). Faz fusão
 própria de vários RAW ("Max RAW", motores Clássico e Precisão) e revela um JPEG "NATURAL".
-Pacote atual: `br.com.duvier.renonativeraw.natural16`, versão `0.1.6-teste` (versionCode 7).
+Pacote atual: `br.com.duvier.renonativeraw.natural17`, versão `0.1.7-teste` (versionCode 8).
 Código: `app/src/main/java/br/com/duvier/renonativeraw/` (Java, sem dependências externas).
 
 ## Para quem

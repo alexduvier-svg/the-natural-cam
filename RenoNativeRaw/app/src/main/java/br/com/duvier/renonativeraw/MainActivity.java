@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private static final String ID = "4";
+    static final String VERSION = "0.1.7-teste";
     private TextureView view;
     private TextView status, live, details;
     private Button focus, shot, zoom, manual, ev, isoButton, timeButton, wbButton, loupeButton;
@@ -61,6 +62,17 @@ public class MainActivity extends Activity {
     private CaptureRequest burstRequest;
     private TotalCaptureResult firstBurstResult;
     private String burstName;
+    // 0.1.7 (D1): one captureBurst, RAW copied to a bounded in-memory pool, written by a separate thread.
+    private boolean burstActive;
+    private BurstMatcher matcher;
+    private BufferPool pool;
+    private HandlerThread writerThread;
+    private Handler writer;
+    private TotalCaptureResult[] burstResults;
+    private ArrayList<CaptureRequest> burstQueue;
+    private int burstNext, poolCapacity, poolPeak;
+    private long jpegQueuedBytes, burstStartNs, burstLastResultNs, burstWrittenNs, heapPeak, nativePeak, rawMinFrameNs;
+    private String burstMode = "", captureCaps = "";
     private volatile int deviceAngle;
     private OrientationEventListener orientationListener;
     private SeekBar distance;
@@ -90,7 +102,7 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(12),dp(8),dp(12),dp(8));
         root.setBackgroundColor(0xff101010);
         root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(dp(12)+bars.left,dp(8)+bars.top,dp(12)+bars.right,dp(8)+bars.bottom);return insets;});
-        TextView title = label("RENO NATIVE RAW  •  0.1.6",18); root.addView(title);
+        TextView title = label("RENO NATIVE RAW  •  "+VERSION.replace("-teste",""),18); root.addView(title);
         details=label("Teleobjetiva ID 4 · diagnóstico sem filtros",12); root.addView(details);
         view=new TextureView(this);
         FrameLayout frame=new FrameLayout(this);
@@ -194,16 +206,24 @@ public class MainActivity extends Activity {
             StreamConfigurationMap map=chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             if(map==null)throw new IllegalStateException("Mapa de formatos indisponível.");
             Size raw=biggest(map.getOutputSizes(ImageFormat.RAW_SENSOR));
-            Size jpg=biggest(map.getOutputSizes(ImageFormat.JPEG));
+            Size[] jpegs=map.getOutputSizes(ImageFormat.JPEG);
+            Size jpg=null;String jpegChoice="nenhum";
+            if(raw!=null&&jpegs!=null&&jpegs.length>0){
+                // D3: same framing as the DNG. Fall back to the largest JPEG only when no size has the RAW aspect.
+                int[] pick=SizePick.largestSameAspect(dims(jpegs),raw.getWidth(),raw.getHeight(),SizePick.TOLERANCE);
+                if(pick!=null){jpg=new Size(pick[0],pick[1]);jpegChoice="mesma_proporcao_do_raw";}
+                else{jpg=biggest(jpegs);jpegChoice="maior_disponivel_proporcao_diferente_do_raw";}
+            }
             Size ps=previewSize(map.getOutputSizes(SurfaceTexture.class));
             if(raw==null||ps==null)throw new IllegalStateException("RAW_SENSOR ou prévia indisponível.");
-            rawReader=ImageReader.newInstance(raw.getWidth(),raw.getHeight(),ImageFormat.RAW_SENSOR,2);
+            captureCaps=caps(map,raw,jpg,jpegs,jpegChoice);
+            rawReader=ImageReader.newInstance(raw.getWidth(),raw.getHeight(),ImageFormat.RAW_SENSOR,6);
             rawReader.setOnImageAvailableListener(r->receive(r,true),h);
-            if(jpg!=null){jpegReader=ImageReader.newInstance(jpg.getWidth(),jpg.getHeight(),ImageFormat.JPEG,2);jpegReader.setOnImageAvailableListener(r->receive(r,false),h);}
+            if(jpg!=null){jpegReader=ImageReader.newInstance(jpg.getWidth(),jpg.getHeight(),ImageFormat.JPEG,4);jpegReader.setOnImageAvailableListener(r->receive(r,false),h);}
             SurfaceTexture st=view.getSurfaceTexture();if(st==null)throw new IllegalStateException("Visor indisponível.");
             st.setDefaultBufferSize(ps.getWidth(),ps.getHeight());surface=new Surface(st);
             withJpeg=jpegReader!=null;
-            String d="ID 4 • RAW "+raw.getWidth()+"×"+raw.getHeight()+" • extensões "+extensions;
+            String d="ID 4 • RAW "+raw.getWidth()+"×"+raw.getHeight()+(jpg==null?"":" • JPEG "+jpg.getWidth()+"×"+jpg.getHeight())+" • extensões "+extensions;
             runOnUiThread(()->details.setText(d));
             m.openCamera(ID,new CameraDevice.StateCallback(){
                 public void onOpened(CameraDevice c){if(token!=generation){c.close();return;}opening=false;camera=c;configure();}
@@ -212,6 +232,32 @@ public class MainActivity extends Activity {
             },h);
         }catch(Exception e){closeCamera();message("Falha: "+e.getMessage());}
     }
+    private static int[][] dims(Size[] s){if(s==null)return new int[0][];int[][] o=new int[s.length][];for(int i=0;i<s.length;i++)o[i]=new int[]{s[i].getWidth(),s[i].getHeight()};return o;}
+    /** M7: what the device declares, written into every ficha. Nothing here changes capture. */
+    private String caps(StreamConfigurationMap map,Size raw,Size jpg,Size[] jpegs,String jpegChoice){
+        StringBuilder c=new StringBuilder();
+        c.append("raw_sizes=").append(SizePick.list(dims(map.getOutputSizes(ImageFormat.RAW_SENSOR)))).append('\n');
+        c.append("jpeg_sizes=").append(SizePick.list(dims(jpegs))).append('\n');
+        c.append("jpeg_sizes_high_res=").append(SizePick.list(dims(map.getHighResolutionOutputSizes(ImageFormat.JPEG)))).append('\n');
+        c.append("jpeg_configured=").append(jpg==null?"none":jpg.getWidth()+"x"+jpg.getHeight()).append("\njpeg_choice=").append(jpegChoice).append('\n');
+        try{rawMinFrameNs=map.getOutputMinFrameDuration(ImageFormat.RAW_SENSOR,raw);c.append("raw_min_frame_ns=").append(rawMinFrameNs).append("\nraw_stall_ns=").append(map.getOutputStallDuration(ImageFormat.RAW_SENSOR,raw)).append('\n');}catch(RuntimeException e){c.append("raw_min_frame_ns=erro\n");}
+        if(jpg!=null)try{c.append("jpeg_min_frame_ns=").append(map.getOutputMinFrameDuration(ImageFormat.JPEG,jpg)).append("\njpeg_stall_ns=").append(map.getOutputStallDuration(ImageFormat.JPEG,jpg)).append('\n');}catch(RuntimeException e){c.append("jpeg_min_frame_ns=erro\n");}
+        c.append("ois_modes=").append(Arrays.toString(chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION))).append("\nois_requested=nao\n");
+        c.append("lens_shading_map_modes=").append(Arrays.toString(chars.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES))).append('\n');
+        c.append("lens_shading_applied=").append(chars.get(CameraCharacteristics.SENSOR_INFO_LENS_SHADING_APPLIED)).append("\nlens_shading_requested=nao\n");
+        android.app.ActivityManager am=getSystemService(android.app.ActivityManager.class);
+        c.append("memory_class_mb=").append(am==null?-1:am.getMemoryClass()).append("\nlarge_memory_class_mb=").append(am==null?-1:am.getLargeMemoryClass()).append("\nheap_max_mb=").append(Runtime.getRuntime().maxMemory()>>20).append('\n');
+        return c.toString();
+    }
+    /** M7: per-capture facts that matter for diagnosis (shading map, frame timing). */
+    private static String resultInfo(CaptureResult r){
+        android.hardware.camera2.params.LensShadingMap m=r.get(CaptureResult.STATISTICS_LENS_SHADING_CORRECTION_MAP);
+        return "lens_shading_map_mode="+r.get(CaptureResult.STATISTICS_LENS_SHADING_MAP_MODE)+"\nlens_shading_map="+(m==null?"ausente":"presente "+m.getColumnCount()+"x"+m.getRowCount())
+            +"\nframe_duration_ns="+r.get(CaptureResult.SENSOR_FRAME_DURATION)+"\nrolling_shutter_skew_ns="+r.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW)+"\n";
+    }
+    private static String jpegDims(File f){if(f==null)return "none";android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeFile(f.getPath(),o);return o.outWidth+"x"+o.outHeight;}
+    private static String jpegDims(byte[] b){android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(b,0,b.length,o);return o.outWidth+"x"+o.outHeight;}
+    private void sampleHeap(){Runtime rt=Runtime.getRuntime();heapPeak=Math.max(heapPeak,rt.totalMemory()-rt.freeMemory());nativePeak=Math.max(nativePeak,Debug.getNativeHeapAllocatedSize());}
     private void configure(){
         try{
             ArrayList<Surface> outputs=new ArrayList<>();outputs.add(surface);outputs.add(rawReader.getSurface());if(withJpeg)outputs.add(jpegReader.getSurface());
@@ -529,8 +575,7 @@ public class MainActivity extends Activity {
                 if(Boolean.TRUE.equals(chars.get(CameraCharacteristics.CONTROL_AWB_LOCK_AVAILABLE)))b.set(CaptureRequest.CONTROL_AWB_LOCK,true);
                 burstDir=new File(getCacheDir(),"burst_"+System.currentTimeMillis());if(!burstDir.mkdirs())throw new IOException("Cache indisponível.");
                 burstName="RENO_"+new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date());
-                burstRequest=b.build();
-                submitFrame(burstRequest,token);return;
+                startBurst(b,token);return;
             }
             message("Capturando "+(withJpeg?"DNG + JPEG":"DNG")+"…");
             submitFrame(b.build(),token);
@@ -548,6 +593,7 @@ public class MainActivity extends Activity {
     private int orientation(){Integer n=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);return ((n==null?90:n)+deviceAngle)%360;}
     private int exifOrientation(){switch(captureOrientation){case 90:return 6;case 180:return 3;case 270:return 8;default:return 1;}}
     private void receive(ImageReader r,boolean raw){
+        if(burstActive){drainBurst();return;}
         Image im=null;
         try{im=r.acquireNextImage();if(im==null)return;if(!busy){im.close();return;}
             if(raw){if(pendingRaw!=null)pendingRaw.close();pendingRaw=im;}else{if(pendingJpeg!=null)pendingJpeg.close();pendingJpeg=im;}finishIfReady();
@@ -557,49 +603,183 @@ public class MainActivity extends Activity {
         if(!busy||stillResult==null||pendingRaw==null||(withJpeg&&pendingJpeg==null))return;
         Long ts=stillResult.get(CaptureResult.SENSOR_TIMESTAMP);
         if(ts==null||pendingRaw.getTimestamp()!=ts||(withJpeg&&pendingJpeg.getTimestamp()!=ts)){failCapture("Metadados e imagens não correspondem. Repita.");return;}
-        if(burstGoal>1){collectBurst();return;}
         String name="RENO_"+new SimpleDateFormat("yyyyMMdd_HHmmss_SSS",Locale.US).format(new Date());
         ArrayList<Uri> created=new ArrayList<>();
         try{
             Uri d=createFile(name+".dng","image/x-adobe-dng",false);created.add(d);
             try(OutputStream out=requireStream(d);DngCreator dc=new DngCreator(chars,stillResult)){dc.setOrientation(exifOrientation());dc.writeImage(out,pendingRaw);}
-            if(withJpeg){Uri j=createFile(name+".jpg","image/jpeg",true);created.add(j);try(OutputStream out=requireStream(j)){ByteBuffer buf=pendingJpeg.getPlanes()[0].getBuffer();byte[] bytes=new byte[buf.remaining()];buf.get(bytes);out.write(bytes);}}
+            String jpegReal="none";
+            if(withJpeg){Uri j=createFile(name+".jpg","image/jpeg",true);created.add(j);try(OutputStream out=requireStream(j)){ByteBuffer buf=pendingJpeg.getPlanes()[0].getBuffer();byte[] bytes=new byte[buf.remaining()];buf.get(bytes);out.write(bytes);jpegReal=jpegDims(bytes);}}
             Uri meta=createFile(name+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\niso_requested="+(isoChoice==0?"auto":isoOptions[isoChoice])+"\nshutter_requested="+(timeChoice==0?"auto":"1/"+timeOptions[timeChoice])+"\nwb_lock="+wbLocked+"\norientation="+captureOrientation+"\nfocus_calibration="+chars.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)+"\nfocus_scan="+scanReport+"\n";
+            String report="camera_id=4\nraw="+pendingRaw.getWidth()+"x"+pendingRaw.getHeight()+"\nzoom_requested="+ratio+"\nzoom_actual="+stillResult.get(CaptureResult.CONTROL_ZOOM_RATIO)+"\niso="+stillResult.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+stillResult.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocal_length="+stillResult.get(CaptureResult.LENS_FOCAL_LENGTH)+"\nfocus_distance="+stillResult.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\naf_state="+stillResult.get(CaptureResult.CONTROL_AF_STATE)+"\nlens_state="+stillResult.get(CaptureResult.LENS_STATE)+"\nois="+stillResult.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)+"\nmanual="+manualMode+"\nextensions="+extensions+"\niso_requested="+(isoChoice==0?"auto":isoOptions[isoChoice])+"\nshutter_requested="+(timeChoice==0?"auto":"1/"+timeOptions[timeChoice])+"\nwb_lock="+wbLocked+"\norientation="+captureOrientation+"\nfocus_calibration="+chars.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION)+"\nfocus_scan="+scanReport+"\n"
+                +"app_version="+VERSION+"\njpeg_real="+jpegReal+"\n"+resultInfo(stillResult)+captureCaps;
             try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Salvo: "+name+" · Downloads/RenoNativeRaw (DNG e ficha)."+(withJpeg?" JPEG na galeria.":""));
         }catch(Exception e){for(Uri u:created)try{getContentResolver().delete(u,null,null);}catch(Exception ignored){}message("Falha ao gravar: "+e.getMessage());}
         finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();}
     }
-    private void collectBurst(){
+    /** D1: all frames in one captureBurst (JPEG only where the engine needs it), checked as they arrive. */
+    private void startBurst(CaptureRequest.Builder b,int token)throws CameraAccessException{
+        int n=burstGoal;boolean[] want=new boolean[n];
+        // Precision: JPEG only on frame 0 (ORIGINAL.jpg). Classic keeps a JPEG per frame for its JPEG fusion.
+        for(int i=0;i<n;i++)want[i]=!precision||i==0;
+        matcher=new BurstMatcher(want);burstResults=new TotalCaptureResult[n];
+        int frameBytes=rawReader.getWidth()*rawReader.getHeight()*2;
+        Runtime rt=Runtime.getRuntime();long budget=rt.maxMemory()-(rt.totalMemory()-rt.freeMemory())-(192L<<20);
+        pool=new BufferPool(BufferPool.fit(budget,frameBytes,2,6),frameBytes);poolCapacity=pool.capacity;poolPeak=0;
+        jpegQueuedBytes=0;heapPeak=0;nativePeak=0;burstLastResultNs=0;burstWrittenNs=0;sampleHeap();
+        writerThread=new HandlerThread("reno-writer");writerThread.start();writer=new Handler(writerThread.getLooper());
+        ArrayList<CaptureRequest> list=new ArrayList<>();
+        for(int i=0;i<n;i++){
+            if(want[i])b.addTarget(jpegReader.getSurface());else b.removeTarget(jpegReader.getSurface());
+            b.setTag("burst:"+token+":"+i);list.add(b.build());
+        }
+        burstActive=true;burstQueue=null;burstNext=0;
+        burstStartNs=SystemClock.elapsedRealtimeNanos();
+        message("Max RAW "+n+" · rajada contínua · mantenha firme");
+        try{session.captureBurst(list,burstCallback(token),h);burstMode="captureBurst";}
+        catch(CameraAccessException|IllegalArgumentException|IllegalStateException e){
+            // Device refused the burst: same pipeline, one request at a time, recorded in the ficha.
+            burstMode="sequencial ("+e.getClass().getSimpleName()+")";burstQueue=list;submitNext(token);
+        }
+        h.postDelayed(()->{if(token==captureToken&&busy&&burstActive)failCapture("Max: rajada não terminou em "+(15+n)+" s.");},15000L+1000L*n);
+    }
+    private void submitNext(int token)throws CameraAccessException{session.capture(burstQueue.get(burstNext++),burstCallback(token),h);}
+    private static int tagIndex(Object tag,int token){
+        if(!(tag instanceof String))return -1;String[] p=((String)tag).split(":");
+        if(p.length!=3||!p[0].equals("burst")||!p[1].equals(String.valueOf(token)))return -1;
+        try{return Integer.parseInt(p[2]);}catch(NumberFormatException e){return -1;}
+    }
+    private CameraCaptureSession.CaptureCallback burstCallback(int token){
+        return new CameraCaptureSession.CaptureCallback(){
+            @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest req,TotalCaptureResult r){
+                if(token!=captureToken||!busy||!burstActive)return;
+                int i=tagIndex(req.getTag(),token);if(i<0)return;
+                Float actual=r.get(CaptureResult.LENS_FOCUS_DISTANCE);float expected=manualMode?manualDiopters:heldFocus;
+                if(actual==null||!Float.isFinite(actual)||Math.abs(actual-expected)>.08f){failCapture("Max interrompido: posição de foco divergente no quadro "+(i+1)+".");return;}
+                Long ts=r.get(CaptureResult.SENSOR_TIMESTAMP);if(ts==null){failCapture("Max: quadro sem timestamp.");return;}
+                burstResults[i]=r;matcher.result(i,ts);burstLastResultNs=SystemClock.elapsedRealtimeNanos();
+                message("Max RAW "+matcher.results()+"/"+burstGoal+" · mantenha firme");
+                if(burstQueue!=null&&burstNext<burstQueue.size()){try{submitNext(token);}catch(Exception e){failCapture("Max: "+e.getMessage());return;}}
+                checkBurst(token);
+            }
+            @Override public void onCaptureFailed(CameraCaptureSession s,CaptureRequest req,CaptureFailure f){if(token==captureToken&&burstActive)failCapture("Max: quadro recusado pela câmera ("+f.getReason()+").");}
+            @Override public void onCaptureBufferLost(CameraCaptureSession s,CaptureRequest req,Surface target,long frame){if(token==captureToken&&burstActive)failCapture("Max: imagem perdida pela câmera (quadro "+frame+").");}
+        };
+    }
+    /** Copies queued images while pool buffers are free; otherwise leaves them in the ImageReader (backpressure). */
+    private void drainBurst(){
+        if(!burstActive||pool==null||writer==null)return;
+        final int token=captureToken;final File dir=burstDir;
         try{
-            if(firstBurstResult==null)firstBurstResult=stillResult;
-            BurstFusion.Frame f=BurstFusion.store(burstDir,burstDone,pendingRaw,pendingJpeg,stillResult);
-            burstFrames.add(f);burstDone++;clearImages();stillResult=null;
-            if(burstDone<burstGoal){submitFrame(burstRequest,captureToken);return;}
-            message("Alinhando e fundindo "+burstDone+" quadros…");
+            while(rawReader!=null){
+                byte[] buf=pool.acquire();if(buf==null)break;
+                Image im=rawReader.acquireNextImage();
+                if(im==null){pool.release(buf);break;}
+                final long ts=im.getTimestamp();
+                try{
+                    if(im.getWidth()!=rawReader.getWidth()||im.getHeight()!=rawReader.getHeight())throw new IOException("RAW com tamanho inesperado.");
+                    Image.Plane p=im.getPlanes()[0];RawPack.pack(p.getBuffer(),p.getRowStride(),p.getPixelStride(),im.getWidth(),im.getHeight(),buf);
+                }finally{im.close();}
+                poolPeak=Math.max(poolPeak,pool.peak());sampleHeap();
+                final byte[] data=buf;
+                writer.post(()->{
+                    try{writeFile(new File(dir,ts+".raw"),data);post(()->rawWritten(token,ts,data));}
+                    catch(Exception e){post(()->{if(token==captureToken&&burstActive)failCapture("Max: gravação do RAW falhou: "+e.getMessage());});}
+                });
+            }
+            while(jpegReader!=null&&jpegQueuedBytes<(48L<<20)){
+                Image im=jpegReader.acquireNextImage();if(im==null)break;
+                final long ts=im.getTimestamp();final byte[] bytes;
+                try{ByteBuffer bb=im.getPlanes()[0].getBuffer();bytes=new byte[bb.remaining()];bb.get(bytes);}finally{im.close();}
+                jpegQueuedBytes+=bytes.length;sampleHeap();
+                writer.post(()->{
+                    try{writeFile(new File(dir,ts+".jpg"),bytes);post(()->jpegWritten(token,ts,bytes.length));}
+                    catch(Exception e){post(()->{if(token==captureToken&&burstActive)failCapture("Max: gravação do JPEG falhou: "+e.getMessage());});}
+                });
+            }
+        }catch(Exception|OutOfMemoryError e){failCapture("Max: "+e.getMessage());}
+    }
+    private static void writeFile(File f,byte[] data)throws IOException{try(FileOutputStream out=new FileOutputStream(f)){out.write(data);}}
+    private void rawWritten(int token,long ts,byte[] data){
+        if(token!=captureToken||!burstActive||pool==null)return;
+        pool.release(data);matcher.raw(ts);drainBurst();checkBurst(token);
+    }
+    private void jpegWritten(int token,long ts,int bytes){
+        if(token!=captureToken||!burstActive)return;
+        jpegQueuedBytes-=bytes;matcher.jpeg(ts);drainBurst();checkBurst(token);
+    }
+    private void checkBurst(int token){
+        if(token!=captureToken||!burstActive||matcher==null)return;
+        if(matcher.problem()!=null){failCapture("Metadados e imagens não correspondem: "+matcher.problem());return;}
+        if(!matcher.complete())return;
+        try{
+            burstWrittenNs=SystemClock.elapsedRealtimeNanos();burstActive=false;
+            stopWriter();pool.clear();pool=null;
+            long load0=SystemClock.elapsedRealtimeNanos();
+            burstFrames.clear();
+            for(int i=0;i<burstGoal;i++){
+                long ts=matcher.timestamp(i);
+                File raw=new File(burstDir,ts+".raw"),jpeg=matcher.wantsJpeg(i)?new File(burstDir,ts+".jpg"):null;
+                burstFrames.add(BurstFusion.load(i,raw,jpeg,rawReader.getWidth(),rawReader.getHeight(),burstResults[i]));
+            }
+            firstBurstResult=burstResults[0];sampleHeap();
+            loadNs=SystemClock.elapsedRealtimeNanos()-load0;
+            message("Alinhando e fundindo "+burstGoal+" quadros…");
             saveBurst();
         }catch(Exception|OutOfMemoryError e){failCapture("Max: "+e.getMessage());}
+    }
+    private long loadNs;
+    private void stopWriter(){
+        HandlerThread t=writerThread;writerThread=null;writer=null;
+        if(t!=null){t.quitSafely();try{t.join(3000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+    }
+    private static void discard(ImageReader r){
+        if(r==null)return;
+        try{Image im;while((im=r.acquireNextImage())!=null)im.close();}catch(RuntimeException ignored){}
+    }
+    /** M7: per-frame facts and burst timing for the ficha. */
+    private String burstReport(BurstFusion.Frame ref){
+        StringBuilder b=new StringBuilder();
+        long[] ts=new long[burstFrames.size()];for(int i=0;i<ts.length;i++)ts[i]=matcher.timestamp(i);
+        long first=Long.MAX_VALUE;for(long t:ts)first=Math.min(first,t);
+        Long fd=ref.result.get(CaptureResult.SENSOR_FRAME_DURATION),ex=ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+        long expected=Math.max(rawMinFrameNs,Math.max(fd==null?0:fd,ex==null?0:ex));
+        b.append("capture_mode=").append(burstMode).append("\nexpected_frame_ns=").append(expected).append('\n');
+        b.append(BurstTiming.of(ts,expected).report());
+        b.append("frame_offsets_ms=").append(BurstTiming.offsets(ts)).append('\n');
+        b.append("frames=");
+        for(BurstFusion.Frame f:burstFrames){CaptureResult r=f.result;
+            b.append(f.index).append(":t=").append(BurstTiming.ms(matcher.timestamp(f.index)-first)).append("ms,iso=").append(r.get(CaptureResult.SENSOR_SENSITIVITY))
+             .append(",exp=").append(r.get(CaptureResult.SENSOR_EXPOSURE_TIME)).append(",focus=").append(r.get(CaptureResult.LENS_FOCUS_DISTANCE))
+             .append(",lens=").append(r.get(CaptureResult.LENS_STATE)).append(",ois=").append(r.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE)).append(";");}
+        b.append('\n');
+        return b.toString();
     }
     private void saveBurst(){
         ArrayList<Uri> created=new ArrayList<>();
         try{
+            long fuse0=SystemClock.elapsedRealtimeNanos();
             BurstFusion.Result raw=precision?BurstFusion.fusePrecision(burstFrames,chars):BurstFusion.fuseRaw(burstFrames,chars);
+            long fuseNs=SystemClock.elapsedRealtimeNanos()-fuse0;sampleHeap();
             BurstFusion.Frame ref=raw.reference;
+            // ORIGINAL.dng stays the fusion reference (pixel-comparable with MAX); ORIGINAL.jpg comes from the
+            // reference when it has a JPEG (Classic), otherwise from frame 0 (Precision: JPEG only on frame 0).
+            BurstFusion.Frame jpegFrame=ref.jpeg!=null?ref:burstFrames.get(0);
             Uri original=createFile(burstName+"_ORIGINAL.dng","image/x-adobe-dng",false);created.add(original);
             try(OutputStream out=requireStream(original);DngCreator dc=new DngCreator(chars,ref.result)){
                 dc.setOrientation(exifOrientation());dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(BurstFusion.readBytes(ref.raw)),0);
             }
             Uri jpgRef=createFile(burstName+"_ORIGINAL.jpg","image/jpeg",true);created.add(jpgRef);
-            try(OutputStream out=requireStream(jpgRef);InputStream in=new FileInputStream(ref.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
+            try(OutputStream out=requireStream(jpgRef);InputStream in=new FileInputStream(jpegFrame.jpeg)){byte[] chunk=new byte[65536];int n;while((n=in.read(chunk))!=-1)out.write(chunk,0,n);}
             if(raw.used>1){
                 Uri d=createFile(burstName+"_MAX.dng","image/x-adobe-dng",false);created.add(d);
                 try(OutputStream out=requireStream(d);DngCreator dc=new DngCreator(chars,ref.result)){
                     dc.setOrientation(exifOrientation());dc.setDescription("Experimental RAW fusion; "+raw.used+" accepted frames; reference metadata");dc.writeByteBuffer(out,new Size(ref.width,ref.height),ByteBuffer.wrap(raw.bytes),0);
                 }
             }
-            String renderStatus="não solicitado";
+            String renderStatus="não solicitado";long develop0=SystemClock.elapsedRealtimeNanos();
             if(precision&&raw.used>1){
                 Uri natural=null;
                 android.graphics.Bitmap rendered=null;
@@ -611,6 +791,7 @@ public class MainActivity extends Activity {
                 }catch(Exception|OutOfMemoryError ex){if(natural!=null)try{getContentResolver().delete(natural,null,null);}catch(Exception ignored){}renderStatus="indisponível: "+ex.getMessage();}
                 finally{if(rendered!=null)rendered.recycle();}
             }
+            long developNs=SystemClock.elapsedRealtimeNanos()-develop0;sampleHeap();
             raw.bytes=null;
             BurstFusion.JpegResult jpeg=new BurstFusion.JpegResult();jpeg.used=1;
             if(!precision)jpeg=BurstFusion.fuseJpeg(burstFrames,ref,raw.accepted);
@@ -620,7 +801,14 @@ public class MainActivity extends Activity {
             }
             if(jpeg.bitmap!=null)jpeg.bitmap.recycle();
             Uri meta=createFile(burstName+".txt","text/plain",false);created.add(meta);
-            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+burstGoal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+captureOrientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+scanReport+"\nengine="+(precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n";
+            String report="camera_id=4\nmode=MAX_RAW\nframes_requested="+burstGoal+"\nframes_raw_accepted="+raw.used+"\nframes_jpeg_accepted="+jpeg.used+"\nreference="+ref.index+"\niso="+ref.result.get(CaptureResult.SENSOR_SENSITIVITY)+"\nexposure_ns="+ref.result.get(CaptureResult.SENSOR_EXPOSURE_TIME)+"\nfocus_distance="+ref.result.get(CaptureResult.LENS_FOCUS_DISTANCE)+"\norientation="+captureOrientation+"\nraw="+ref.width+"x"+ref.height+"\nfocus_scan="+scanReport+"\nengine="+(precision?"precision":"classic_012")+"\nraw_develop="+renderStatus+"\nraw_alignment="+raw.log+"\njpeg_alignment="+jpeg.log+"\n"
+                +"app_version="+VERSION+"\noriginal_dng_frame="+ref.index+"\noriginal_jpeg_frame="+jpegFrame.index+"\njpeg_frames="+(precision?"0":"todos")+"\njpeg_real="+jpegDims(jpegFrame.jpeg)+"\n"
+                +burstReport(ref)
+                +"t_capture_ms="+BurstTiming.ms(burstLastResultNs-burstStartNs)+"\nt_written_ms="+BurstTiming.ms(burstWrittenNs-burstStartNs)
+                +"\nt_load_ms="+BurstTiming.ms(loadNs)+"\nt_fuse_ms="+BurstTiming.ms(fuseNs)+"\nt_develop_ms="+BurstTiming.ms(developNs)
+                +"\nt_total_until_ficha_ms="+BurstTiming.ms(SystemClock.elapsedRealtimeNanos()-burstStartNs)
+                +"\npool_buffers="+poolCapacity+"\npool_peak="+poolPeak+"\nheap_peak_mb="+(heapPeak>>20)+"\nnative_heap_peak_mb="+(nativePeak>>20)+"\n"
+                +resultInfo(ref.result)+captureCaps;
             try(OutputStream out=requireStream(meta)){out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));}
             for(Uri u:created){ContentValues v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);getContentResolver().update(u,v,null,null);}
             message("Max salvo: RAW "+raw.used+"/"+burstGoal+". "+(precision?renderStatus:"JPEG "+jpeg.used+"/"+burstGoal)+". "+(raw.used==1?"Só original: movimento/exposição.":"Compare ORIGINAL e MAX."));
@@ -628,6 +816,8 @@ public class MainActivity extends Activity {
         finally{busy=false;locked=false;clearImages();stillResult=null;resumeAf();cleanBurst();}
     }
     private void cleanBurst(){
+        burstActive=false;stopWriter();pool=null;matcher=null;burstQueue=null;burstResults=null;jpegQueuedBytes=0;
+        discard(rawReader);discard(jpegReader);
         if(burstDir!=null){File[] list=burstDir.listFiles();if(list!=null)for(File f:list)f.delete();burstDir.delete();burstDir=null;}
         burstFrames.clear();burstRequest=null;firstBurstResult=null;
     }

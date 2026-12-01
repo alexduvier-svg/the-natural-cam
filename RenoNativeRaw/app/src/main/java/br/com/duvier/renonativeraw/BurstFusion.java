@@ -4,7 +4,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.hardware.camera2.*;
-import android.media.Image;
 import android.media.ExifInterface;
 import java.io.*;
 import java.nio.*;
@@ -23,41 +22,19 @@ final class BurstFusion {
         if(f.length()>Integer.MAX_VALUE)throw new IOException("Arquivo grande.");
         byte[] b=new byte[(int)f.length()];try(DataInputStream in=new DataInputStream(new FileInputStream(f))){in.readFully(b);}return b;
     }
-    static Frame store(File dir,int index,Image raw,Image jpeg,TotalCaptureResult result)throws IOException {
-        Frame f=new Frame();f.index=index;f.width=raw.getWidth();f.height=raw.getHeight();f.result=result;
-        f.raw=new File(dir,index+".raw");f.jpeg=new File(dir,index+".jpg");
-        Image.Plane p=raw.getPlanes()[0];ByteBuffer b=p.getBuffer().duplicate().order(ByteOrder.LITTLE_ENDIAN);
-        int row=p.getRowStride(),pixel=p.getPixelStride(),start=b.position();
-        byte[] packed=new byte[f.width*2];
-        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(f.raw))){
-            for(int y=0;y<f.height;y++){
-                int pos=start+y*row;
-                if(pixel==2){b.position(pos);b.get(packed);}else for(int x=0;x<f.width;x++){short v=b.getShort(pos+x*pixel);packed[2*x]=(byte)v;packed[2*x+1]=(byte)(v>>>8);}
-                out.write(packed);
-            }
-        }
-        ByteBuffer jb=jpeg.getPlanes()[0].getBuffer().duplicate();byte[] chunk=new byte[65536];
-        try(OutputStream out=new BufferedOutputStream(new FileOutputStream(f.jpeg))){while(jb.hasRemaining()){int n=Math.min(jb.remaining(),chunk.length);jb.get(chunk,0,n);out.write(chunk,0,n);}}
-        f.tw=f.width/8;f.th=f.height/8;f.thumb=rawThumb(readBytes(f.raw),f.width,f.height);
-        f.sharp=sharpness(f.thumb,f.tw,f.th);return f;
+    /**
+     * 0.1.7: frames are copied in memory during the burst and written by a separate thread; this loads one
+     * written frame. Thumbnail and sharpness are the 0.1.6 arithmetic on the same bytes (RawThumb).
+     * jpeg may be null: in Precision only the first frame carries a JPEG.
+     */
+    static Frame load(int index,File raw,File jpeg,int width,int height,TotalCaptureResult result)throws IOException {
+        Frame f=new Frame();f.index=index;f.width=width;f.height=height;f.result=result;f.raw=raw;f.jpeg=jpeg;
+        if(raw.length()!=(long)width*height*2)throw new IOException("RAW gravado incompleto: "+raw.getName());
+        f.tw=f.width/8;f.th=f.height/8;f.thumb=RawThumb.rawThumb(readBytes(f.raw),f.width,f.height);
+        f.sharp=RawThumb.sharpness(f.thumb,f.tw,f.th);return f;
     }
     private static int get(byte[] a,int p){return (a[p*2]&255)|((a[p*2+1]&255)<<8);}
     private static void put(byte[] a,int p,int v){a[2*p]=(byte)v;a[2*p+1]=(byte)(v>>>8);}
-    private static float[] rawThumb(byte[] a,int w,int h){
-        int tw=w/8,th=h/8;float[] t=new float[tw*th];
-        for(int y=0;y<th;y++)for(int x=0;x<tw;x++){int sum=0;
-            for(int dy=0;dy<8;dy++)for(int dx=0;dx<8;dx++)sum+=get(a,(y*8+dy)*w+x*8+dx);
-            t[y*tw+x]=sum/64f;
-        }return t;
-    }
-    private static double sharpness(float[] t,int w,int h){
-        double s=0;int n=0;
-        for(int y=h/4;y<h*3/4-2;y+=2)for(int x=w/4;x<w*3/4-2;x+=2){
-            double dx=(t[y*w+x+2]+t[(y+1)*w+x+2]-t[y*w+x]-t[(y+1)*w+x])/2;
-            double dy=(t[(y+2)*w+x]+t[(y+2)*w+x+1]-t[y*w+x]-t[y*w+x+1])/2;
-            s+=Math.min(dx*dx+dy*dy,1e7);n++;
-        }return s/Math.max(1,n);
-    }
     // Normalized correlation on smoothed thumbnails; reject weak/ambiguous matches.
     private static Shift align(float[] a,float[] b,int w,int h,int radius){
         Shift best=new Shift(0,0,Double.MAX_VALUE,-1);
