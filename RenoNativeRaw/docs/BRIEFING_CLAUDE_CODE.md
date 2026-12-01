@@ -118,3 +118,11 @@ Rajada de teste disparada pelo Claude via adb, com o celular na mão do Duvier, 
   - O NATURAL tem metade do ruído (0,84 contra 1,63), mas sai mais escuro (média 147 contra 174), mais frio (R−B 5 contra 13), com vinheta visível e mais macio, porque a OPPO aplica nitidez e curva.
   - É a revelação do app, não a fusão. Próxima versão de imagem: curva tonal neutra (M4), mapa de sombreamento na revelação (D4), realces (D2) e EXIF (M5), com comparação antes/depois.
 - O Duvier pediu foco no ponto tocado (feito na 0.1.9) e julga a qualidade pela galeria e pelos DNG.
+
+## 13. 0.1.9 no aparelho (01/12/2026 09:57)
+- Instalada no Reno. As faixas ficam presas ao visor.
+- Foco por toque testado pelo Duvier, na mão. Uma tentativa terminou em "Foco sem contraste distintivo"; as duas fotos seguintes focaram no ponto tocado:
+  - `RENO_20261201_095737_654`: `point=0.511,0.480`, 0,376 D.
+  - `RENO_20261201_095811_572`: `point=0.418,0.451`, 0,412 D.
+- Nas duas, o refinamento por contraste ficou plano (±3 %) e escolheu a posição do AF nativo. Com o celular na mão, o AF nativo com região faz quase todo o trabalho.
+- A fila da 0.1.8: a terceira Max seguida esperou 198 s atrás da fusão lenta (190 s) e fundiu em 31 s. A lentidão foi da segunda tarefa, não da fila. A 0.1.9 registra CPU e temperatura para a próxima vez.
